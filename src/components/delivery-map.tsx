@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Map as LMap } from 'leaflet';
 import type { Delivery } from '@/lib/types';
+import { isDemo } from '@/lib/demo';
 import { MapPin, LocateFixed, Layers, AlertCircle } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
 export default function DeliveryMap({
@@ -24,7 +25,8 @@ export default function DeliveryMap({
   const visible = items.filter(
     (d) => d.address_verified && d.lat !== null && d.lng !== null,
   );
-  const tiles = process.env.NEXT_PUBLIC_MAP_TILES_URL;
+  const demo = isDemo();
+  const tiles = demo ? undefined : process.env.NEXT_PUBLIC_MAP_TILES_URL;
   useEffect(() => {
     let disposed = false;
     let observer: ResizeObserver | undefined;
@@ -36,6 +38,15 @@ export default function DeliveryMap({
           attributionControl: true,
         }).setView([-15, -50], 4);
         map.current = instance;
+        if (demo)
+          L.imageOverlay(
+            '/demo-map.svg',
+            [
+              [-23.575, -46.665],
+              [-23.535, -46.615],
+            ],
+            { attribution: 'Cenário fictício · base ilustrativa local' },
+          ).addTo(instance);
         if (tiles)
           L.tileLayer(tiles, {
             attribution: process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? '',
@@ -54,7 +65,7 @@ export default function DeliveryMap({
       map.current?.remove();
       map.current = null;
     };
-  }, [tiles]);
+  }, [tiles, demo]);
   useEffect(() => {
     if (!ready || !map.current) return;
     let disposed = false;
@@ -111,7 +122,11 @@ export default function DeliveryMap({
       <div
         className="map-canvas"
         ref={div}
-        aria-label="Mapa interativo das entregas com coordenadas conferidas"
+        aria-label={
+          demo
+            ? 'Mapa ilustrativo da demonstração com locais fictícios'
+            : 'Mapa interativo das entregas com coordenadas conferidas'
+        }
       />
       <div className="map-heading">
         <span>
@@ -141,8 +156,10 @@ export default function DeliveryMap({
       )}
       {!tiles && visible.length > 0 && (
         <div className="map-notice">
-          <Layers size={15} /> Coordenadas reais · base cartográfica não
-          configurada
+          <Layers size={15} />{' '}
+          {demo
+            ? 'Mapa ilustrativo · locais e coordenadas fictícios'
+            : 'Coordenadas reais · base cartográfica não configurada'}
         </div>
       )}
       <div className="map-footer">

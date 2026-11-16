@@ -19,6 +19,7 @@ import {
   type Preview,
 } from '@/lib/imports';
 import { db, rpc } from '@/lib/supabase';
+import { isDemo } from '@/lib/demo';
 import type { Route, Profile } from '@/lib/types';
 import { Field as FormField, Busy, Empty } from './ui';
 export default function ImportPanel({
@@ -161,6 +162,12 @@ export default function ImportPanel({
   }
   return (
     <div className="import-page">
+      {isDemo() && (
+        <div className="notice warning">
+          Demonstração: use apenas arquivos fictícios. A leitura e a prévia são
+          reais, mas a confirmação grava somente no navegador, sem Supabase.
+        </div>
+      )}
       <div className="section-heading">
         <div>
           <h2>Do arquivo para a sua operação</h2>

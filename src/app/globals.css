@@ -1,4 +1,216 @@
 @import 'tailwindcss';
+
+/* Demonstração opt-in em /demo. Dados locais, sem credenciais de produção. */
+.demo-shell {
+  --demo-bar-height: 100px;
+  padding-top: var(--demo-bar-height);
+}
+.demo-toolbar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 1400;
+  height: 100px;
+  background: #fff7da;
+  border-bottom: 1px solid #e7d58e;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 24px;
+  color: #605323;
+  box-shadow: 0 2px 12px #66551008;
+}
+.demo-toolbar > div:first-child {
+  min-width: 190px;
+}
+.demo-toolbar strong {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+.demo-toolbar > div:first-child > span {
+  display: block;
+  font-size: 11px;
+  margin-top: 6px;
+  max-width: 285px;
+}
+.demo-controls {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.demo-controls label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+.demo-controls select {
+  background: white;
+  border: 1px solid #ddce96;
+  border-radius: 7px;
+  min-height: 38px;
+  padding: 8px;
+  font-size: 12px;
+  color: #605323;
+}
+.demo-controls .btn {
+  min-height: 38px;
+  font-size: 11px;
+  padding: 8px 11px;
+  border-color: #ddce96;
+  color: #605323;
+}
+.demo-exit {
+  color: #726333;
+  font-size: 11px;
+  margin-left: 4px;
+}
+.demo-shell .sidebar {
+  top: var(--demo-bar-height);
+}
+.demo-shell .topbar {
+  top: var(--demo-bar-height);
+}
+.demo-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  border-top: 1px solid var(--line);
+  margin-top: 25px;
+  padding-top: 22px;
+  text-align: center;
+}
+.demo-entry small {
+  font-size: 11px;
+  color: #6a7e72;
+}
+.demo-entry-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  margin: 25px 0;
+}
+.demo-entry-actions > a {
+  color: var(--teal);
+  text-align: center;
+  font-size: 12px;
+}
+.demo-guide {
+  max-width: 1050px;
+  margin: 0 auto;
+  padding: 40px 24px;
+}
+.demo-guide > .text-btn {
+  margin-bottom: 25px;
+}
+.demo-guide h1 {
+  margin-bottom: 16px;
+}
+.demo-guide > p {
+  font-size: 14px;
+  color: #5c7267;
+  line-height: 1.9;
+  margin: 18px 0;
+}
+.demo-guide table {
+  background: white;
+  margin: 28px 0;
+}
+.demo-guide th,
+.demo-guide td {
+  font-size: 12px;
+  color: #4b6657;
+  line-height: 1.8;
+}
+.demo-guide ol {
+  padding-left: 22px;
+  color: #5c7267;
+  line-height: 2;
+  font-size: 14px;
+}
+.demo-guide h2 {
+  margin-top: 28px;
+}
+@media (max-width: 1100px) {
+  .demo-toolbar {
+    gap: 12px;
+    padding: 12px 18px;
+  }
+  .demo-controls {
+    gap: 6px;
+  }
+  .demo-controls label {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+  .demo-toolbar > div:first-child > span {
+    max-width: 215px;
+  }
+}
+@media (max-width: 760px) {
+  .demo-shell {
+    --demo-bar-height: 154px;
+  }
+  .demo-toolbar {
+    height: 154px;
+    display: block;
+    padding: 12px 16px;
+  }
+  .demo-toolbar > div:first-child > span {
+    max-width: none;
+    font-size: 10px;
+    margin-top: 3px;
+  }
+  .demo-toolbar strong {
+    font-size: 10px;
+  }
+  .demo-controls {
+    margin-top: 10px;
+    justify-content: flex-start;
+    gap: 7px;
+  }
+  .demo-controls label {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+  .demo-controls label > span {
+    min-width: 65px;
+    font-size: 10px;
+  }
+  .demo-controls select {
+    flex: 1;
+    min-height: 34px;
+    font-size: 12px;
+    padding: 6px;
+  }
+  .demo-controls .btn {
+    font-size: 10px;
+    min-height: 29px;
+    padding: 5px 9px;
+  }
+  .demo-controls .demo-exit {
+    font-size: 10px;
+  }
+  .demo-guide {
+    padding: 26px 16px;
+  }
+  .demo-guide h1 {
+    font-size: 27px;
+  }
+  .demo-guide table {
+    display: block;
+    overflow: auto;
+  }
+  .demo-guide td {
+    min-width: 190px;
+  }
+  .demo-shell .sidebar-backdrop {
+    top: 154px;
+  }
+}
 @theme {
   --font-sans: Arial, Helvetica, sans-serif;
 }

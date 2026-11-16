@@ -34,6 +34,7 @@ import type {
 import { statusLabel, routeLabel, eventLabel } from '@/lib/types';
 import { reorder, selectSequence, nextDelivery } from '@/lib/sequence';
 import { rpc, db } from '@/lib/supabase';
+import { isDemo } from '@/lib/demo';
 import { Modal, Field, Empty, Busy } from './ui';
 const DeliveryMap = dynamic(() => import('./delivery-map'), {
   ssr: false,
@@ -235,6 +236,13 @@ export default function RoutePanel({
   }
   function navigate(provider: 'google' | 'waze') {
     if (!detail) return;
+    if (isDemo()) {
+      setModal(null);
+      notify(
+        `Simulação: abriria ${provider === 'google' ? 'Google Maps' : 'Waze'} para ${detail.customer}. Nenhum destino foi enviado.`,
+      );
+      return;
+    }
     const destination =
       detail.address_verified && detail.lat !== null
         ? `${detail.lat},${detail.lng}`
@@ -767,9 +775,16 @@ export default function RoutePanel({
                 {detail.address}, {detail.city} / {detail.state}
               </p>
               <div className="notice warning">
-                Ao continuar, você autoriza o envio deste destino ao aplicativo
-                escolhido. Ele aplicará sua própria política de privacidade.
-                Nenhuma localização atual é coletada pelo Rota Livre.
+                {isDemo() ? (
+                  'Demonstração: os botões abaixo simulam a navegação. Nenhum aplicativo externo será aberto e nenhum destino fictício será enviado.'
+                ) : (
+                  <>
+                    Ao continuar, você autoriza o envio deste destino ao
+                    aplicativo escolhido. Ele aplicará sua própria política de
+                    privacidade. Nenhuma localização atual é coletada pelo Rota
+                    Livre.
+                  </>
+                )}
               </div>
               <div className="actions">
                 <button

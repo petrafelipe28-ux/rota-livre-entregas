@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { isDemo, demoClient } from './demo';
 let client: SupabaseClient | undefined;
 export function configured() {
   return Boolean(
@@ -7,6 +8,7 @@ export function configured() {
   );
 }
 export function db() {
+  if (isDemo()) return demoClient();
   if (!configured())
     throw new Error('Configure as variáveis do Supabase em .env.local.');
   return (client ??= createClient(

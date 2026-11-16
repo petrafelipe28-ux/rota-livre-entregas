@@ -1,5 +1,11 @@
 # Rota Livre
 
+## Prévia sem Supabase (adicionada após a entrega inicial)
+
+Para testar o projeto existente antes de publicar no Render, execute `npm run dev` e abra `/demo`. Há perfis de gestor e motoristas, rotas/entregas fictícias, mapa ilustrativo interativo e sequência persistente apenas no navegador. O acesso real em `/` permanece separado e depende do Supabase. A faixa amarela identifica a demonstração e permite alternar perfis/reiniciar os dados. Consulte [o roteiro e as limitações](docs/DEMONSTRACAO.md). Não houve deploy no Render.
+
+As referências abaixo a “sem dados de demonstração” descrevem o acesso real `/` da entrega inicial; a demonstração atual é opt-in em `/demo` e nunca grava no Supabase. A suíte agora soma 37 testes (30 originais e sete da demonstração).
+
 Sistema independente para gestão de entregas. Next.js 16, React 19, TypeScript, Tailwind CSS 4, Supabase Auth/PostgreSQL e Leaflet. Sem vínculo, infraestrutura ou dados do CD Logística. Nenhum serviço pago ou publicação é necessário para desenvolver.
 
 O motorista escolhe a rota liberada e a sequência de paradas, pelo mapa ou pela lista. A sequência é gravada no PostgreSQL, com versão para impedir sobrescritas concorrentes e com posições de entregas concluídas imutáveis.

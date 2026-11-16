@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import type { User as AuthUser } from '@supabase/supabase-js';
 import { configured, db, rpc } from '@/lib/supabase';
+import { demoStore, DEMO_MANAGER } from '@/lib/demo';
 import type { Profile, Route, Delivery, Vehicle, Status } from '@/lib/types';
 import { statusLabel, routeLabel } from '@/lib/types';
 import Auth from './auth';
@@ -72,9 +73,9 @@ async function all<T>(table: string, order?: string): Promise<T[]> {
   }
   return result;
 }
-export default function Workspace() {
+export default function Workspace({ demo = false }: { demo?: boolean }) {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null),
-    [authReady, setAuthReady] = useState(!configured()),
+    [authReady, setAuthReady] = useState(!configured() && !demo),
     [profile, setProfile] = useState<Profile | null>(null);
   const [routes, setRoutes] = useState<Route[]>([]),
     [deliveries, setDeliveries] = useState<Delivery[]>([]),
@@ -120,7 +121,7 @@ export default function Workspace() {
     [],
   );
   useEffect(() => {
-    if (!configured()) return;
+    if (!configured() && !demo) return;
     let active = true;
     const accept = (user: AuthUser | null) => {
       currentAuthId.current = user?.id ?? null;
@@ -141,7 +142,7 @@ export default function Workspace() {
       active = false;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [demo]);
   useEffect(() => {
     setOnline(navigator.onLine);
     const yes = () => setOnline(true),
@@ -198,7 +199,7 @@ export default function Workspace() {
   }, [authUser]);
   useEffect(() => {
     if (authUser) {
-      setPage('routes');
+      setPage(demo && authUser.id === DEMO_MANAGER ? 'overview' : 'routes');
       setLoading(true);
       void refresh();
     } else {
@@ -209,7 +210,7 @@ export default function Workspace() {
       setVehicles([]);
       setLoading(false);
     }
-  }, [authUser, refresh]);
+  }, [authUser, refresh, demo]);
   const selected = routes.find((r) => r.id === routeId);
   const routeDeliveries = useMemo(
     () =>
@@ -279,7 +280,9 @@ export default function Workspace() {
           });
         if (error) throw error;
       }
-      if (modal === 'driver') {
+      if (modal === 'driver' && demo)
+        demoStore().createDriver(String(form.get('name')));
+      if (modal === 'driver' && !demo) {
         const {
           data: { session },
         } = await db().auth.getSession();
@@ -310,6 +313,12 @@ export default function Workspace() {
   async function toggleDriver(driver: Profile) {
     setBusy(true);
     try {
+      if (demo) {
+        demoStore().activate(driver.id, !driver.active);
+        await refresh();
+        notify('Acesso demonstrativo atualizado somente neste navegador.');
+        return;
+      }
       const {
         data: { session },
       } = await db().auth.getSession();
@@ -391,7 +400,9 @@ export default function Workspace() {
       );
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'rota-livre-relatorio.xlsx';
+      a.download = demo
+        ? 'rota-livre-DEMONSTRACAO.xlsx'
+        : 'rota-livre-relatorio.xlsx';
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       notify('Relatório Excel exportado.');
@@ -408,7 +419,7 @@ export default function Workspace() {
         <Busy />
       </div>
     );
-  if (!authUser) return <Auth />;
+  if (!authUser) return <Auth demo={demo} />;
   if (
     loading ||
     (profile && profile.id !== authUser.id) ||
@@ -471,7 +482,69 @@ export default function Workspace() {
     setDate('');
   }
   return (
-    <div className="app-shell">
+    <div className={'app-shell ' + (demo ? 'demo-shell' : '')}>
+      {demo && (
+        <div
+          className="demo-toolbar"
+          role="region"
+          aria-label="Controles da demonstração"
+        >
+          <div>
+            <strong>DEMONSTRAÇÃO ISOLADA</strong>
+            <span>
+              Dados fictícios · salvos só neste navegador · sem Supabase
+            </span>
+          </div>
+          <div className="demo-controls">
+            <label>
+              <span>Testar como</span>
+              <select
+                aria-label="Alternar perfil demonstrativo"
+                value={profile.id}
+                onChange={(e) => {
+                  if (discardAllowed()) demoStore().choose(e.target.value);
+                }}
+              >
+                {demoStore()
+                  .actors()
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.role === 'manager' ? 'Gestora' : 'Motorista'}:{' '}
+                      {p.name.replace(' · demonstração', '')}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <button
+              className="btn secondary"
+              onClick={() => {
+                if (
+                  discardAllowed() &&
+                  window.confirm(
+                    'Reiniciar apenas os dados fictícios desta demonstração?',
+                  )
+                ) {
+                  demoStore().reset();
+                  void refresh();
+                }
+              }}
+            >
+              Reiniciar demo
+            </button>
+            <a
+              className="btn secondary"
+              href="/demo/funcionalidades"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Demo × banco real
+            </a>
+            <a className="demo-exit" href="/">
+              Acesso real
+            </a>
+          </div>
+        </div>
+      )}
       <aside className={'sidebar ' + (menu ? 'is-open' : '')}>
         <Logo light />
         <span className="sidebar-caption">ESPAÇO DE TRABALHO</span>
@@ -543,7 +616,7 @@ export default function Workspace() {
           <div className="topbar-right">
             <span className="secure-badge">
               <ShieldCheck size={15} /> Acesso{' '}
-              {manager ? 'gestor' : 'motorista'}
+              {demo ? 'simulado' : manager ? 'gestor' : 'motorista'}
             </span>
             <span className="topbar-divider" />
             <button
@@ -1127,7 +1200,15 @@ export default function Workspace() {
               </div>
               <div className="panel settings-card">
                 <h2>Alterar minha senha</h2>
-                <PasswordForm notify={notify} />
+                {demo ? (
+                  <div className="notice warning">
+                    Login e troca de senha reais exigem Supabase. Os seletores
+                    da demonstração apenas simulam perfis; não são autenticação
+                    nem segurança de produção.
+                  </div>
+                ) : (
+                  <PasswordForm notify={notify} />
+                )}
                 <div className="settings-privacy">
                   <h3>Mapas e privacidade</h3>
                   <p>
@@ -1303,20 +1384,22 @@ export default function Workspace() {
                     maxLength={254}
                   />
                 </Field>
-                <Field label="Senha inicial (mínimo 12 caracteres)">
-                  <input
-                    name="password"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    minLength={12}
-                    maxLength={128}
-                  />
-                </Field>
+                {!demo && (
+                  <Field label="Senha inicial (mínimo 12 caracteres)">
+                    <input
+                      name="password"
+                      type="password"
+                      autoComplete="new-password"
+                      required
+                      minLength={12}
+                      maxLength={128}
+                    />
+                  </Field>
+                )}
                 <p className="muted">
-                  Entregue a senha por um canal seguro. O motorista pode
-                  alterá-la em Minha conta. O cadastro não envia e-mail
-                  automaticamente.
+                  {demo
+                    ? 'Cadastro fictício, sem conta, senha ou e-mail real. Use apenas dados de teste.'
+                    : 'Entregue a senha por um canal seguro. O motorista pode alterá-la em Minha conta. O cadastro não envia e-mail automaticamente.'}
                 </p>
               </>
             )}

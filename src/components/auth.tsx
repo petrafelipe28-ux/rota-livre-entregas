@@ -11,8 +11,9 @@ import {
   Database,
 } from 'lucide-react';
 import { db, configured } from '@/lib/supabase';
+import { demoStore, DEMO_MANAGER } from '@/lib/demo';
 import { Logo, Field, Busy } from './ui';
-export default function Auth() {
+export default function Auth({ demo = false }: { demo?: boolean }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [show, setShow] = useState(false);
@@ -85,7 +86,31 @@ export default function Auth() {
           <Logo />
         </div>
         <div className="login-box">
-          {configured() ? (
+          {demo ? (
+            <>
+              <span className="eyebrow">DEMONSTRAÇÃO ISOLADA</span>
+              <h2>Experimente sua próxima rota.</h2>
+              <p className="muted">
+                Sem conta e sem Supabase. Use perfis e entregas fictícios para
+                testar a interface. Alterações ficam neste navegador.
+              </p>
+              <div className="demo-entry-actions">
+                <button
+                  className="btn primary large"
+                  onClick={() => demoStore().choose(DEMO_MANAGER)}
+                >
+                  Entrar como gestora <ArrowRight size={18} />
+                </button>
+                <button
+                  className="btn secondary large"
+                  onClick={() => demoStore().choose('demo-driver-ana')}
+                >
+                  Entrar como motorista
+                </button>
+                <a href="/">Voltar ao acesso real</a>
+              </div>
+            </>
+          ) : configured() ? (
             <>
               <span className="eyebrow">BEM-VINDO À SUA OPERAÇÃO</span>
               <h2>
@@ -200,8 +225,19 @@ export default function Auth() {
               </div>
             </>
           )}
+          {!demo && (
+            <div className="demo-entry">
+              <a className="btn primary large" href="/demo">
+                Experimentar demonstração <ArrowRight size={18} />
+              </a>
+              <small>Dados fictícios e isolados · não exige Supabase</small>
+            </div>
+          )}
           <div className="login-security">
-            <ShieldCheck size={16} /> Acesso individual e seguro para sua equipe
+            <ShieldCheck size={16} />{' '}
+            {demo
+              ? 'Perfis fictícios · sem autenticação real'
+              : 'Acesso individual e seguro para sua equipe'}
           </div>
         </div>
       </section>
