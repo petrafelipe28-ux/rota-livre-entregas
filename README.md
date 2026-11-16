@@ -1,0 +1,163 @@
+# Rota Livre
+
+Sistema independente para gestão de entregas. Next.js 16, React 19, TypeScript, Tailwind CSS 4, Supabase Auth/PostgreSQL e Leaflet. Sem vínculo, infraestrutura ou dados do CD Logística. Nenhum serviço pago ou publicação é necessário para desenvolver.
+
+O motorista escolhe a rota liberada e a sequência de paradas, pelo mapa ou pela lista. A sequência é gravada no PostgreSQL, com versão para impedir sobrescritas concorrentes e com posições de entregas concluídas imutáveis.
+
+## Estado desta entrega
+
+Implementação das fases 1–3 em código: autenticação integrada ao Supabase, perfis, cadastro de motoristas/veículos, criação/atribuição/liberação de rotas, planejamento manual, mapa, importações CSV/XLSX/XML com prévia, status/histórico, indicadores e exportação Excel.
+
+**Não está publicado.** O responsável informou que configurará as variáveis de ambiente. Sem essas variáveis, a aplicação apresenta instruções de configuração, e não uma operação simulada. Não há usuários, senhas ou entregas fictícias no produto.
+
+As migrations e regras de acesso foram executadas em PostgreSQL embarcado (PGlite), com 30 testes automatizados aprovados na entrega inicial, além de build e auditoria de dependências. Login hospedado, APIs do Supabase e interação visual em celular precisam de homologação após a conexão. A configuração de mapas é explicada abaixo; nenhum fornecedor de geocodificação/roteamento é ativado.
+
+## 1. Requisitos e instalação
+
+- Node.js 24 e npm.
+- Um projeto Supabase novo e exclusivo, criado pelo responsável. Escolha a região segundo seus requisitos de dados.
+- Não reutilize banco, credenciais, domínio ou autenticação de outro sistema.
+
+```bash
+npm ci
+cp .env.example .env.local
+```
+
+Preencha `.env.local`, sem enviar segredos em conversas ou ao Git:
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://SEU-PROJETO.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=SUA_CHAVE_PUBLICA_ANON_OU_PUBLISHABLE
+SUPABASE_SERVICE_ROLE_KEY=SUA_CHAVE_SECRETA_APENAS_NO_SERVIDOR
+```
+
+A chave pública permite conexão, mas **as políticas RLS protegem os dados**. A chave de serviço é exclusiva do servidor e habilita o cadastro de motoristas pela API autenticada do gestor. Nunca coloque uma chave secreta em variável `NEXT_PUBLIC_*`. Sem a chave de serviço, login e rotas continuam usando RLS, mas o cadastro administrativo de contas ficará indisponível.
+
+## 2. Banco, Auth e Storage
+
+No SQL Editor do **novo projeto**, aplique uma vez e nesta ordem:
+
+1. `supabase/migrations/202611160001_initial.sql`
+2. `supabase/migrations/202611160002_storage.sql`
+
+As migrations são versionadas e não devem ser reaplicadas manualmente. Alternativamente, vincule **explicitamente o novo projeto** pelo Supabase CLI e use `supabase db push`. Não há comandos que escolham um projeto remoto automaticamente neste repositório.
+
+No painel Authentication:
+
+- Desative o cadastro público; usuários são provisionados pelo gestor.
+- Ative login por e-mail/senha. Adote senha mínima de 12 caracteres e as proteções disponíveis no seu plano.
+- Configure limites de tentativas e políticas de sessão adequadas à operação.
+- Crie o primeiro usuário gestor manualmente em **Authentication → Users → Add user**, com e-mail confirmado. O trigger criará um perfil de motorista por padrão.
+
+Promova **somente o UUID desse usuário conhecido** no SQL Editor:
+
+```sql
+update public.profiles
+set role = 'manager', name = 'Nome do gestor'
+where id = 'UUID-EXATO-DO-USUARIO-CRIADO';
+```
+
+Não existe promoção por metadados do usuário nem tela de autoatribuição de gestor. Outros gestores são provisionados pelo mesmo processo privilegiado. Motoristas são cadastrados no painel do sistema, com senha inicial entregue pessoalmente por canal seguro; não há envio automático de e-mail. Eles podem trocar a senha em **Minha conta**. Recuperações podem ser feitas pelo responsável no painel Auth; não há fluxo público de recuperação nesta versão.
+
+Storage cria `delivery-documents`, privado, com leitura condicionada ao vínculo documental e à rota autorizada. Upload de comprovantes/fotos/assinaturas fica reservado para a fase futura; não há política pública de upload. Os XMLs e planilhas atuais são processados no navegador e os dados extraídos vão para o banco após confirmação; o arquivo original não é arquivado.
+
+## 3. Executar
+
+```bash
+npm run dev
+```
+
+Abra `http://localhost:3000`. Após mudar variáveis, reinicie o servidor. Para produção futura, execute `npm run build` e `npm start`, ou configure Vercel com as mesmas variáveis de ambiente. **Nenhum deploy é realizado por este projeto ou workflow.** Publicação deve aguardar autorização e homologação. Variáveis `NEXT_PUBLIC_*` entram no bundle durante o build, portanto exigem rebuild se alteradas.
+
+## 4. Fluxo operacional
+
+### Gestor
+
+1. Entre com seu usuário gestor.
+2. Cadastre motoristas e veículos.
+3. Crie uma rota com data, região, motorista e veículo opcional. Ela nasce não liberada.
+4. Em **Importar entregas**, baixe o modelo CSV ou envie sua planilha/XMLs.
+5. Mapeie colunas, selecione a rota de destino, confira a prévia e confirme o lote inteiro.
+6. Abra os cartões da rota e use **Conferir endereço** para corrigir endereço/CEP e informar latitude/longitude conferidas em fonte autorizada. Até essa conferência, a entrega fica na lista, sem marcador.
+7. Em **Atribuição / liberar**, confirme o responsável e libere a rota.
+8. Acompanhe o painel, filtre por data/status, busque pedido/cliente/NF e exporte Excel. Use **Atualizar dados** para buscar mudanças da equipe; não há rastreamento nem atualização por GPS.
+
+### Motorista
+
+1. Entre com sua conta: apenas rotas próprias e liberadas são retornadas pelo banco.
+2. Escolha uma rota. Os cartões mostram quantidade de entregas e região.
+3. Clique em **Escolher sequência**. Toque em marcadores ou cartões e use **Escolher na sequência** para montar primeira, segunda, terceira parada etc. Paradas não escolhidas continuam no fim, na ordem anterior; concluídas preservam suas posições.
+4. Alternativamente, use subir/descer ou arraste os cartões no computador. No celular, os botões evitam depender de arrastar e soltar.
+5. Use **Salvar sequência**. A ordem só é confirmada após sucesso no banco. O sistema alerta ao tentar sair ou recarregar com edição pendente. Se outro usuário alterou a rota, será solicitado recarregar.
+6. Inicie a rota escolhida. Só uma rota por motorista pode ficar em andamento. A rota precisa ter entregas e liberação.
+7. Abra a entrega, confirme o envio do destino e escolha Google Maps ou Waze. O aplicativo externo calcula seu próprio percurso.
+8. Registre status/observações. Não entregue e reagendada exigem motivo; reagendada também exige nova data. Quando não restam pendentes/em andamento, a rota é finalizada, com ocorrências preservadas no relatório. O reagendamento registra a previsão; não cria automaticamente outra rota.
+
+**Entregue é um estado final nesta versão.** Não há correção retroativa de conclusões pela interface. Isso preserva o histórico e evita deslocar posições concluídas; correções extraordinárias exigem procedimento administrativo auditado fora do produto.
+
+## 5. Mapas, privacidade e modalidade sugerida
+
+O mapa usa Leaflet local e coordenadas validadas pelo gestor. Sem provedor externo, ele apresenta marcadores em um plano geográfico com pan/zoom, sem ruas ou trajetos inventados. Sem coordenadas, o estado vazio explica a conferência necessária. **Só lista** está disponível a qualquer momento, inclusive quando o mapa falhar.
+
+Não há geocodificação, coleta de localização ou envio automático de endereços. Antes de ativar uma base cartográfica, o responsável deve aprovar fornecedor, licença, custos e privacidade. Tiles externos podem revelar IP e região visualizada, mesmo sem receber o endereço em texto. Após essa aprovação, configure:
+
+```dotenv
+NEXT_PUBLIC_MAP_TILES_URL=https://PROVEDOR-APROVADO/{z}/{x}/{y}.png
+NEXT_PUBLIC_MAP_ATTRIBUTION=ATRIBUICAO-EXIGIDA-PELO-PROVEDOR
+```
+
+Não remova atribuições obrigatórias. Não inclua tokens secretos em URLs públicas. Se o fornecedor exigir credencial secreta, implemente um proxy autenticado no servidor.
+
+**Modo manual está implementado.** Modo sugerido, otimização e conexões por ruas dependem de um provedor de roteamento futuro aprovado. O contrato `src/lib/routing.ts` prepara essa extensão e valida se a resposta contém todas as paradas e cálculos reais. Nenhuma estimativa fictícia de distância/tempo ou promessa de “rota mais rápida” é exibida. Uma futura sugestão deverá virar rascunho revisável antes de usar a mesma gravação transacional de sequência.
+
+## 6. Importações
+
+- CSV UTF-8 com delimitador detectado; cabeçalhos na primeira linha.
+- XLSX: primeira aba, sem fórmulas, até 1.000 linhas e 60 colunas. Limites de ZIP interno reduzem risco de descompactação excessiva.
+- XML NF-e individual ou lote de até 100 arquivos, máximo de 1.000 entregas no total. Recusa XML malformado e declarações DTD/entidades.
+- 5 MB por arquivo; XML e planilha são lidos localmente. Não envie PDF/DANFE nesta versão.
+- Identificadores fiscais e CEP devem ser células de **texto** para preservar zeros e as 44 posições da chave. Números já arredondados pelo Excel não podem ser recuperados pelo sistema.
+- Datas: `AAAA-MM-DD` ou `DD/MM/AAAA`; números decimais aceitam vírgula ou ponto sem separador de milhar.
+- Cliente, endereço, cidade, UF, CEP e ao menos pedido/NF/chave são obrigatórios. Ausências são exibidas na prévia e precisam ser corrigidas. Volumes/peso ausentes permanecem nulos.
+- O XML prioriza `entrega`; na ausência, usa `dest/enderDest` com aviso. Endereços de qualquer origem precisam de conferência manual antes de aparecer no mapa.
+- Importações vão para uma rota de destino por lote. Motorista/rota informados na planilha precisam coincidir com o destino selecionado, pelo nome exato ou UUID. Separe lotes para destinos diferentes.
+- Duplicidades: chave NF-e global, pedido global e combinação NF/série/cliente sem distinguir maiúsculas. Caso sua operação tenha legítimas entregas parciais da mesma nota/pedido, será necessário modelar desdobramentos antes de importar; o sistema deliberadamente não aceita essas repetições na primeira versão.
+- O banco revalida constraints e unicidade em uma transação. Um erro desfaz o lote inteiro, inclusive em importações concorrentes. Não há importação parcial silenciosa.
+
+## 7. Segurança e arquitetura
+
+- `profiles`: papel/ativação; `routes`: motorista, liberação e versão; `deliveries`: ordem/endereço/status; `events`: histórico imutável para usuários; `vehicles`: frota; `documents`: base para futuras evidências.
+- Todas as tabelas de negócio têm RLS. Motorista acessa somente rotas próprias e liberadas, e documentos vinculados. Gestores ativos acessam a operação inteira deste banco independente; não é uma aplicação multiempresa.
+- Rotas/entregas só mudam por RPCs com `security definer`, `search_path` fixo, autorização interna e locks de linha. Chamadas anônimas não executam essas funções. Não adicione tabelas/views sem revisar permissões e RLS.
+- Reordenar exige o conjunto completo dos UUIDs, sem repetição, com a versão lida. Status/importação/validação/atribuição também atualizam a versão. A sequência concluída não pode ser deslocada.
+- A API de cadastro verifica o JWT no Supabase e o papel/ativação do gestor antes de usar a chave de serviço. Metadados de cadastro não podem elevar privilégios.
+- Sessões usam Supabase Auth; somente a sessão é persistida pelo SDK no navegador. Nenhuma cópia das entregas é guardada em localStorage. Use dispositivo protegido, HTTPS e saída da conta em aparelhos compartilhados.
+- Não há telemetria de endereços, coordenadas automáticas, rastreamento, analytics de terceiros ou logs de arquivos/senhas escritos pela aplicação.
+- Bucket privado preparado, com upload futuro fechado por padrão. LGPD, retenção, backups, atendimento a titulares, controle de acesso e plano de recuperação precisam ser definidos pelo responsável antes da operação real.
+
+## 8. Verificação
+
+```bash
+npm run typecheck
+npm test
+npm run build
+npm audit --omit=dev
+```
+
+O teste de banco executa **as migrations reais** em PGlite/PostgreSQL com papéis `authenticated` e `anon`, `auth.uid()` de teste e estruturas mínimas de Auth/Storage. Testa RLS e RPCs de verdade, sem simular retorno do banco. Ele não substitui a homologação do serviço Supabase Auth/Storage hospedado.
+
+Após configurar o Supabase, há um teste de integração opcional com login real e contas temporárias:
+
+```bash
+ALLOW_INTEGRATION_TESTS=true npm run test:live
+```
+
+Use somente projeto de homologação novo, nunca banco com operação real. O script cria contas/rotas de teste, testa logins e isolamento, grava/lê sequência com duas sessões, verifica duplicidades e limpa apenas os registros temporários criados por ele. A chave de serviço fica no processo, sem ser impressa. Consulte `docs/TESTES.md` para a lista de homologação visual, inclusive em celular.
+
+O workflow GitHub é manual (workflow_dispatch) e executa apenas verificações; não faz deploy. Custos/limites de execução de CI dependem das regras da conta GitHub. Nenhuma contratação ou upgrade é configurado.
+
+## 9. O que fica para depois
+
+Otimização automática, roteamento por ruas, leitura PDF/DANFE, fotos/comprovantes/assinaturas, localização autorizada, captura offline com sincronização, correção retroativa auditada e replanejamento automático de ocorrências. Há contrato para roteamento e tabelas/bucket privados para documentos, mas esses recursos futuros não são anunciados como ativos.
+
+Publicação e homologação visual aguardam configuração e autorização do responsável. Nenhum projeto Supabase, serviço de mapas pago, domínio ou ambiente de produção foi criado automaticamente.

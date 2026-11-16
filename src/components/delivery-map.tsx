@@ -1,0 +1,167 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import type { Map as LMap } from 'leaflet';
+import type { Delivery } from '@/lib/types';
+import { MapPin, LocateFixed, Layers, AlertCircle } from 'lucide-react';
+import 'leaflet/dist/leaflet.css';
+export default function DeliveryMap({
+  items,
+  selected,
+  onSelect,
+  nextId,
+}: {
+  items: Delivery[];
+  selected: string | null;
+  onSelect: (id: string) => void;
+  nextId?: string;
+}) {
+  const div = useRef<HTMLDivElement>(null),
+    map = useRef<LMap | null>(null);
+  const [error, setError] = useState(false),
+    [ready, setReady] = useState(false);
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const visible = items.filter(
+    (d) => d.address_verified && d.lat !== null && d.lng !== null,
+  );
+  const tiles = process.env.NEXT_PUBLIC_MAP_TILES_URL;
+  useEffect(() => {
+    let disposed = false;
+    let observer: ResizeObserver | undefined;
+    import('leaflet')
+      .then((L) => {
+        if (disposed || !div.current) return;
+        const instance = L.map(div.current, {
+          zoomControl: true,
+          attributionControl: true,
+        }).setView([-15, -50], 4);
+        map.current = instance;
+        if (tiles)
+          L.tileLayer(tiles, {
+            attribution: process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? '',
+            maxZoom: 19,
+          })
+            .on('tileerror', () => setError(true))
+            .addTo(instance);
+        observer = new ResizeObserver(() => instance.invalidateSize());
+        observer.observe(div.current);
+        setReady(true);
+      })
+      .catch(() => setError(true));
+    return () => {
+      disposed = true;
+      observer?.disconnect();
+      map.current?.remove();
+      map.current = null;
+    };
+  }, [tiles]);
+  useEffect(() => {
+    if (!ready || !map.current) return;
+    let disposed = false;
+    const markers: import('leaflet').Marker[] = [];
+    import('leaflet').then((L) => {
+      if (disposed || !map.current) return;
+      visible.forEach((d) => {
+        const icon = L.divIcon({
+          className: 'stop-marker-wrap',
+          html: `<span class="stop-marker ${d.id === selected ? 'selected' : ''} ${d.id === nextId ? 'next' : ''} ${d.status === 'delivered' ? 'done' : ''}">${d.position}</span>`,
+          iconSize: [38, 46],
+          iconAnchor: [19, 42],
+        });
+        const marker = L.marker([d.lat!, d.lng!], {
+          icon,
+          keyboard: true,
+          title: `Parada ${d.position}: ${d.customer}`,
+          alt: `Parada ${d.position}`,
+        })
+          .addTo(map.current!)
+          .on('click', () => onSelectRef.current(d.id));
+        const tooltip = document.createElement('span');
+        tooltip.textContent = d.customer;
+        marker.bindTooltip(tooltip);
+        markers.push(marker);
+      });
+      if (visible.length)
+        map.current.fitBounds(
+          L.latLngBounds(
+            visible.map((d) => [d.lat!, d.lng!] as [number, number]),
+          ),
+          { padding: [50, 50], maxZoom: 15 },
+        );
+    });
+    return () => {
+      disposed = true;
+      markers.forEach((m) => m.remove());
+    };
+    // Cada atualização usa coordenadas já conferidas; não há geocodificação externa.
+  }, [items, selected, nextId, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  function fit() {
+    import('leaflet').then((L) => {
+      if (map.current && visible.length)
+        map.current.fitBounds(
+          L.latLngBounds(
+            visible.map((d) => [d.lat!, d.lng!] as [number, number]),
+          ),
+          { padding: [50, 50], maxZoom: 15 },
+        );
+    });
+  }
+  return (
+    <div className="map-shell">
+      <div
+        className="map-canvas"
+        ref={div}
+        aria-label="Mapa interativo das entregas com coordenadas conferidas"
+      />
+      <div className="map-heading">
+        <span>
+          <MapPin size={17} /> Visão das entregas
+        </span>
+        <button
+          className="icon-btn"
+          title="Enquadrar todas as entregas"
+          aria-label="Enquadrar entregas"
+          onClick={fit}
+        >
+          <LocateFixed size={19} />
+        </button>
+      </div>
+      {(!visible.length || error) && (
+        <div className="map-message">
+          <span className="map-empty-icon">
+            <MapPin size={30} />
+          </span>
+          <h3>{error ? 'Mapa indisponível' : 'Cada parada no seu lugar'}</h3>
+          <p>
+            {error
+              ? 'Continue pela lista. Sua sequência permanece salva.'
+              : 'As entregas aparecem aqui após a conferência de endereço e coordenadas pelo gestor.'}
+          </p>
+        </div>
+      )}
+      {!tiles && visible.length > 0 && (
+        <div className="map-notice">
+          <Layers size={15} /> Coordenadas reais · base cartográfica não
+          configurada
+        </div>
+      )}
+      <div className="map-footer">
+        <span>
+          <i className="dot teal" /> Próxima entrega
+        </span>
+        <span>
+          <i className="dot navy" /> Pendente
+        </span>
+        <span>
+          <i className="dot grey" /> Concluída
+        </span>
+      </div>
+      {items.length > visible.length && (
+        <div className="map-unplaced">
+          <AlertCircle size={14} /> {items.length - visible.length} entrega(s)
+          aguardam coordenadas conferidas e seguem na lista.
+        </div>
+      )}
+    </div>
+  );
+}
