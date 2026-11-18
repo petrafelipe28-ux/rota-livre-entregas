@@ -14,6 +14,16 @@ Não é necessário reenviar a pasta Downloads, criar outro sistema ou alterar q
 - Não há migrations nem comandos de provisionamento no build ou na instalação.
 - `.env*` e `.vercel/` ignorados no Git; somente `.env.example`, vazio, é versionado.
 
+## Alternativa oficial: prévia temporária sem login
+
+O guia oficial https://vercel.com/get-started.md também documenta um deploy temporário via Vercel CLI. Esse fluxo foi executado no ambiente remoto, sem instalar nada no Windows do responsável. Ele fornece um endereço HTTPS de curta duração e um link privado para resgatar a publicação em uma conta Vercel.
+
+O prazo é definido pelo servidor e informado no retorno do deploy. Para manter a prévia, o responsável abre o link privado, entra na Vercel, escolhe sua conta/equipe elegível e confirma **Transfer** ou **Accept and Transfer**. Não compartilhe o link de resgate. Nenhum link de resgate, token ou arquivo `.vercel/anonymous.json` deve ser enviado ao GitHub.
+
+O deploy temporário não conecta automaticamente o projeto ao GitHub nem autentica o MCP. Depois do resgate, a conexão com este repositório pode ser revisada em **Project → Settings → Git → Connect Git Repository**. Não vincule outro repositório ou configure banco real nesta etapa.
+
+Documentação: https://vercel.com/docs/deployments/deploy-without-logging-in e https://vercel.com/docs/deployments/claim-deployments.
+
 ## Antes de clicar em Deploy
 
 O plano Hobby é gratuito, destinado a uso pessoal/não comercial conforme as regras da Vercel. Não presuma elegibilidade por ser uma demonstração: se a finalidade for comercial, confira as condições da plataforma. Não selecione Pro, teste de Pro, cartão, upgrade ou serviços adicionais sem autorização. Não altere a visibilidade do repositório para contornar restrições.
