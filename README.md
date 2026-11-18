@@ -1,5 +1,9 @@
 # Rota Livre
 
+## Prévia online na Vercel
+
+O projeto está preparado para publicação na Vercel como Next.js com Node.js 24.x. A demonstração em `/demo` não exige variáveis do Supabase. Para publicar pelo navegador, sem instalar Node.js no Windows, siga [o passo a passo da Vercel](docs/VERCEL.md). A hospedagem precisa ser autorizada na conta Vercel; a URL HTTPS final será a retornada pelo deploy concluído. O plano gratuito depende de elegibilidade e não há contratação automática de serviços pagos.
+
 ## Baixar e testar no Windows
 
 Repositório privado: https://github.com/petrafelipe28-ux/rota-livre-entregas

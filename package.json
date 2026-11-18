@@ -2,6 +2,9 @@
   "name": "rota-livre",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "next build",
