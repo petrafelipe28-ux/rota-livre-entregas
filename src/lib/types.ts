@@ -20,12 +20,15 @@ export type Delivery = {
   position: number;
   customer: string;
   address: string;
+  district?: string | null;
   postal_code: string;
   city: string;
   state: string;
   order_number: string;
   invoice_number: string;
   invoice_series: string;
+  invoice_amount?: number | null;
+  order_amount?: number | null;
   nfe_key: string;
   delivery_reference?: string;
   volumes: number | null;
@@ -69,4 +72,6 @@ export const eventLabel: Record<string, string> = {
   route_started: 'Rota iniciada',
   status_changed: 'Status atualizado',
   address_verified: 'Endereço conferido',
+  delivery_moved_out: 'Entrega transferida para outra rota',
+  delivery_moved_in: 'Entrega recebida de outra rota',
 };

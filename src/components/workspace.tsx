@@ -27,6 +27,7 @@ import {
   ChevronDown,
   User,
   WifiOff,
+  ArrowLeft,
 } from 'lucide-react';
 import type { User as AuthUser } from '@supabase/supabase-js';
 import { configured, db, rpc } from '@/lib/supabase';
@@ -34,9 +35,11 @@ import { demoStore, DEMO_MANAGER } from '@/lib/demo';
 import type { Profile, Route, Delivery, Vehicle, Status } from '@/lib/types';
 import { statusLabel, routeLabel } from '@/lib/types';
 import { spreadsheetValues } from '@/lib/spreadsheet-values';
+import { driverRoutes } from '@/lib/driver-routes';
 import Auth from './auth';
 import RoutePanel from './route-panel';
 import ImportPanel from './import-panel';
+import DriverRoutes from './driver-routes';
 import { Logo, Modal, Field, Empty, Busy, DeliveryStatus } from './ui';
 const DeliveryMap = dynamic(() => import('./delivery-map'), { ssr: false });
 type Page =
@@ -101,6 +104,9 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     [reportStatus, setReportStatus] = useState('all');
   const [dirty, setDirty] = useState(false);
   const [discardRevision, setDiscardRevision] = useState(0);
+  const [driverView, setDriverView] = useState<'cards' | 'list'>('cards');
+  const [driverGroup, setDriverGroup] = useState(1);
+  const [driverOpening, setDriverOpening] = useState<{ map?: boolean; deliveryId?: string }>({});
   const currentAuthId = useRef<string | null>(null);
   const clearOperation = useCallback(() => {
     setProfile(null);
@@ -109,6 +115,9 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     setDrivers([]);
     setVehicles([]);
     setRouteId(null);
+    setDriverView('cards');
+    setDriverGroup(1);
+    setDriverOpening({});
     setModal(null);
     setDirty(false);
   }, []);
@@ -203,7 +212,9 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       setRouteId((current) =>
         r.some((x) => x.id === current)
           ? current
-          : (r.find((x) => x.state === 'in_progress')?.id ?? r[0]?.id ?? null),
+          : p.role === 'manager'
+            ? (r.find((x) => x.state === 'in_progress')?.id ?? r[0]?.id ?? null)
+            : null,
       );
     } catch (e) {
       if (currentAuthId.current === authUser.id) {
@@ -226,6 +237,11 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     }
   }, [authUser, refresh, demo, clearOperation]);
   const selected = routes.find((r) => r.id === routeId);
+  const driverEntries = useMemo(
+    () => profile?.role === 'driver' ? driverRoutes(routes, deliveries, profile.id) : [],
+    [routes, deliveries, profile],
+  );
+  const openedDriverRoute = driverEntries.find((entry) => entry.route.id === routeId);
   const routeDeliveries = useMemo(
     () =>
       deliveries
@@ -377,10 +393,13 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
         { header: 'Referência da entrega', key: 'delivery_reference', width: 24 },
         { header: 'Pedido', key: 'order_number', width: 18 },
         { header: 'Nota fiscal', key: 'invoice_number', width: 18 },
+        { header: 'Valor da NF', key: 'invoice_amount', width: 18, style: { numFmt: '"R$" #,##0.00' } },
+        { header: 'Valor do pedido', key: 'order_amount', width: 18, style: { numFmt: '"R$" #,##0.00' } },
         { header: 'Série', key: 'invoice_series', width: 10 },
         { header: 'Chave NF-e', key: 'nfe_key', width: 46 },
         { header: 'Cliente', key: 'customer', width: 30 },
         { header: 'Endereço', key: 'address', width: 50 },
+        { header: 'Bairro', key: 'district', width: 25 },
         { header: 'CEP', key: 'postal_code', width: 12 },
         { header: 'Cidade', key: 'city', width: 25 },
         { header: 'UF', key: 'state', width: 8 },
@@ -494,7 +513,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       : page === 'routes'
         ? manager
           ? 'Cada rota, uma nova possibilidade.'
-          : 'Seu caminho. Sua escolha.'
+          : 'Seu caminho.'
         : names[page];
   function changePage(p: Page) {
     if (!discardAllowed()) return;
@@ -503,7 +522,30 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     setSearch('');
     setFilter('all');
     setDate('');
+    if (!manager && p === 'routes') setRouteId(null);
   }
+  function openDriverRoute(id: string, map?: boolean, deliveryId?: string) {
+    setDriverOpening({ map, deliveryId });
+    setRouteId(id);
+  }
+  function closeDriverRoute(showList = false) {
+    if (!discardAllowed()) return;
+    if (showList) {
+      setDriverView('list');
+      setSearch('');
+      setDate('');
+      setFilter('all');
+    }
+    setRouteId(null);
+  }
+  const reviewingDriverRoute = page === 'routes' && !manager && !!openedDriverRoute;
+  const driverQuery = search.trim().toLocaleLowerCase('pt-BR');
+  const filteredDriverRoutes = driverEntries.filter(({ route, label, deliveries }) => {
+    return (!date || route.planned_date === date) &&
+      (filter === 'all' || route.state === filter) &&
+      (!driverQuery || `${label} ${route.name} ${route.region}`.toLocaleLowerCase('pt-BR').includes(driverQuery) ||
+        deliveries.some((delivery) => `${delivery.customer} ${delivery.order_number} ${delivery.invoice_number} ${delivery.district ?? ''}`.toLocaleLowerCase('pt-BR').includes(driverQuery)));
+  });
   return (
     <div className={'app-shell ' + (demo ? 'demo-shell' : '')}>
       {demo && (
@@ -670,15 +712,13 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               alterações precisam de conexão para serem salvas.
             </div>
           )}
-          <div className="page-heading">
+          {!reviewingDriverRoute && <div className="page-heading">
             <div>
-              <span className="eyebrow">
-                {manager ? 'CONTROLE COM CLAREZA' : 'LIBERDADE EM CADA PARADA'}
-              </span>
+              {manager && <span className="eyebrow">CONTROLE COM CLAREZA</span>}
               <h1>{title}</h1>
               <p>
                 {page === 'routes'
-                  ? `Olá, ${profile.name.split(' ')[0]}. ${manager ? 'Organize as entregas e acompanhe sua equipe.' : 'Escolha sua rota e planeje o dia no seu ritmo.'}`
+                  ? `Olá, ${profile.name.split(' ')[0]}. ${manager ? 'Organize as entregas e acompanhe sua equipe.' : 'Confira suas rotas e organize suas entregas.'}`
                   : page === 'overview'
                     ? 'Acompanhe o que importa e mantenha as entregas em movimento.'
                     : 'Tudo o que sua operação precisa, organizado e acessível.'}
@@ -706,8 +746,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                 </button>
               )}
             </div>
-          </div>
-          {['overview', 'routes'].includes(page) && (
+          </div>}
+          {['overview', 'routes'].includes(page) && !reviewingDriverRoute && (
             <div className="filterbar">
               <label className="search-field">
                 <Search size={18} />
@@ -968,16 +1008,47 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               </div>
             </>
           )}
-          {page === 'routes' && (
+          {page === 'routes' && !manager && (
+            openedDriverRoute ? (
+              <section className="driver-route-review" aria-label={`Conferência da ${openedDriverRoute.label}`}>
+                <button type="button" className="btn secondary driver-route-back" onClick={() => closeDriverRoute()}>
+                  <ArrowLeft size={17} aria-hidden="true" /> Voltar às rotas
+                </button>
+                <RoutePanel
+                  key={openedDriverRoute.route.id}
+                  route={openedDriverRoute.route}
+                  items={openedDriverRoute.deliveries}
+                  displayLabel={openedDriverRoute.label}
+                  initialMap={driverOpening.map ?? false}
+                  initialDeliveryId={driverOpening.deliveryId}
+                  startBlocked={driverEntries.some(({ route }) => route.id !== routeId && route.state === 'in_progress')}
+                  onShowAllRoutes={() => closeDriverRoute(true)}
+                  profile={profile}
+                  drivers={drivers}
+                  vehicles={vehicles}
+                  onRefresh={refresh}
+                  notify={notify}
+                  onDirtyChange={setDirty}
+                />
+              </section>
+            ) : (
+              <DriverRoutes
+                entries={filteredDriverRoutes}
+                view={driverView}
+                onView={setDriverView}
+                onOpen={openDriverRoute}
+                filtered={!!(search || date || filter !== 'all')}
+                activeGroup={driverGroup}
+                onGroup={setDriverGroup}
+              />
+            )
+          )}
+          {page === 'routes' && manager && (
             <>
               {visibleRoutes.length > 0 ? (
                 <>
                   <div className="section-label">
-                    <h2>
-                      {manager
-                        ? 'Rotas da operação'
-                        : 'Escolha por onde começar'}
-                    </h2>
+                    <h2>Rotas da operação</h2>
                     <span>{visibleRoutes.length} disponível(is)</span>
                   </div>
                   <div className="route-picker">
@@ -1013,10 +1084,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                           <div>
                             <span>{count} entregas</span>
                             <span>
-                              {manager
-                                ? drivers.find((d) => d.id === r.driver_id)
-                                    ?.name
-                                : r.planned_date}
+                              {drivers.find((d) => d.id === r.driver_id)?.name}
                             </span>
                           </div>
                         </button>
@@ -1032,6 +1100,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                         profile={profile}
                         drivers={drivers}
                         vehicles={vehicles}
+                        planning={{ routes, deliveries }}
                         onRefresh={refresh}
                         notify={notify}
                         onDirtyChange={setDirty}
@@ -1043,19 +1112,15 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   title={
                     routes.length
                       ? 'Nenhuma rota para estes filtros'
-                      : manager
-                        ? 'Vamos criar sua primeira rota?'
-                        : 'Seu próximo percurso está chegando'
+                      : 'Vamos criar sua primeira rota?'
                   }
                   text={
                     routes.length
                       ? 'Ajuste a busca ou os filtros para visualizar outras rotas.'
-                      : manager
-                        ? 'Cadastre um motorista, crie a rota e importe as entregas. O motorista escolhe a sequência.'
-                        : 'As rotas liberadas pelo seu gestor aparecerão aqui. Você poderá escolher qual iniciar.'
+                      : 'Cadastre um motorista, crie a rota e importe as entregas. O motorista escolhe a sequência.'
                   }
                   action={
-                    manager && !routes.length ? (
+                    !routes.length ? (
                       <button
                         className="btn primary"
                         onClick={() => openModal('route')}

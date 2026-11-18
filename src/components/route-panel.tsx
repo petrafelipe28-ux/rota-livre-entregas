@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   ArrowUp,
@@ -10,6 +10,7 @@ import {
   Package,
   CheckCircle2,
   ListOrdered,
+  List,
   Play,
   RotateCcw,
   Save,
@@ -33,9 +34,12 @@ import type {
 } from '@/lib/types';
 import { statusLabel, routeLabel, eventLabel } from '@/lib/types';
 import { reorder, selectSequence, nextDelivery } from '@/lib/sequence';
+import { samePlanningDay, suggestRoute } from '@/lib/driver-routes';
+import { displayPlannedDate } from '@/lib/delivery-display';
 import { rpc, db } from '@/lib/supabase';
 import { isDemo } from '@/lib/demo';
-import { Modal, Field, Empty, Busy, DeliveryStatus } from './ui';
+import { Modal, Field, Empty, Busy } from './ui';
+import DeliveryInformation from './delivery-information';
 const DeliveryMap = dynamic(() => import('./delivery-map'), {
   ssr: false,
   loading: () => (
@@ -50,6 +54,12 @@ export default function RoutePanel({
   profile,
   drivers,
   vehicles,
+  displayLabel,
+  initialMap = true,
+  initialDeliveryId,
+  startBlocked = false,
+  onShowAllRoutes,
+  planning,
   onRefresh,
   notify,
   onDirtyChange,
@@ -59,37 +69,62 @@ export default function RoutePanel({
   profile: Profile;
   drivers: Profile[];
   vehicles: Vehicle[];
+  displayLabel?: string;
+  initialMap?: boolean;
+  initialDeliveryId?: string;
+  startBlocked?: boolean;
+  onShowAllRoutes?: () => void;
+  planning?: { routes: Route[]; deliveries: Delivery[] };
   onRefresh: () => Promise<void>;
   notify: (message: string, error?: boolean) => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const [draft, setDraft] = useState(items),
-    [selected, setSelected] = useState<string | null>(null),
+    [selected, setSelected] = useState<string | null>(initialDeliveryId ?? null),
     [builder, setBuilder] = useState(false),
     [chosen, setChosen] = useState<string[]>([]),
     [busy, setBusy] = useState(false),
-    [mapVisible, setMapVisible] = useState(true),
+    [mapVisible, setMapVisible] = useState(initialMap),
     [dragged, setDragged] = useState<string | null>(null);
   const [modal, setModal] = useState<
-      'status' | 'address' | 'navigate' | 'history' | 'configure' | null
+      'status' | 'address' | 'navigate' | 'history' | 'configure' | 'start' | 'regroup' | null
     >(null),
     [events, setEvents] = useState<Event[]>([]),
     [status, setStatus] = useState<Status>('delivered'),
     [formError, setFormError] = useState('');
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const listDetail = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setDraft(items);
     setBuilder(false);
     setChosen([]);
   }, [items]);
   useEffect(() => {
-    setSelected(null);
-    setModal(null);
-  }, [route.id]);
+    reviewHeading.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (selected && !mapVisible) listDetail.current?.focus();
+  }, [selected, mapVisible]);
   const detail = draft.find((d) => d.id === selected),
     next = nextDelivery(draft),
     done = items.filter((d) => d.status === 'delivered').length;
   const changed = draft.some((d, i) => items[i]?.id !== d.id),
     editable = route.state !== 'completed';
+  const moveTargets = detail?.status === 'pending' && planning && profile.role === 'manager'
+    ? planning.routes.filter((target) => samePlanningDay(route, target))
+    : [];
+  const proposal = modal === 'regroup' && detail && planning
+    ? suggestRoute(route, detail, planning.routes, planning.deliveries)
+    : null;
+  const moveAction = moveTargets.length > 0 && (
+    <button className="btn secondary" disabled={busy || changed || builder} onClick={() => openModal('regroup')}>
+      Revisar agrupamento
+    </button>
+  );
+  const title = displayLabel ?? route.name;
+  const routeStatus = <span className={`badge ${route.state}`}>{routeLabel[route.state]}</span>;
+  const plannedDate = displayPlannedDate(route.planned_date);
+  const canStart = !busy && !startBlocked && route.released && items.length > 0 && !changed && !builder;
   useEffect(() => {
     onDirtyChange(changed || builder);
     return () => onDirtyChange(false);
@@ -210,6 +245,7 @@ export default function RoutePanel({
           p_delivery: detail.id,
           p_version: route.version,
           p_address: form.get('address'),
+          p_district: form.get('district'),
           p_city: form.get('city'),
           p_state: form.get('state'),
           p_postal_code: String(form.get('postal_code')).replace(/\D/g, ''),
@@ -217,6 +253,28 @@ export default function RoutePanel({
           p_lng: Number(form.get('lng')),
         }),
       'Endereço e coordenadas conferidos.',
+    );
+  }
+  function startRoute() {
+    return act(
+      () => rpc('start_route', { p_route: route.id, p_version: route.version }),
+      'Rota iniciada. Boa viagem!',
+    );
+  }
+  async function moveDelivery(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const id = new FormData(event.currentTarget).get('target');
+    const target = moveTargets.find((candidate) => candidate.id === id);
+    if (!detail || !target) return;
+    await act(
+      () => rpc('move_planned_delivery', {
+        p_delivery: detail.id,
+        p_source: route.id,
+        p_source_version: route.version,
+        p_target: target.id,
+        p_target_version: target.version,
+      }),
+      'Entrega transferida para a rota escolhida.',
     );
   }
   async function configure(e: React.FormEvent<HTMLFormElement>) {
@@ -246,7 +304,7 @@ export default function RoutePanel({
     const destination =
       detail.address_verified && detail.lat !== null
         ? `${detail.lat},${detail.lng}`
-        : `${detail.address}, ${detail.city} - ${detail.state}, ${detail.postal_code}`;
+        : [detail.address, detail.district, `${detail.city} - ${detail.state}`, detail.postal_code].filter(Boolean).join(', ');
     const url =
       provider === 'google'
         ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`
@@ -255,23 +313,17 @@ export default function RoutePanel({
     setModal(null);
   }
   return (
-    <div className="route-detail">
+    <div className={`route-detail${displayLabel ? ' driver-route-detail' : ''}`}>
       <div className="route-summary">
         <div>
-          <span className="eyebrow">SUA ROTA, DO SEU JEITO</span>
-          <h2>
-            {route.name}{' '}
-            <span className={'badge ' + route.state}>
-              {routeLabel[route.state]}
-            </span>
-          </h2>
+          {displayLabel ? (
+            <><h1 ref={reviewHeading} tabIndex={-1}>{title}</h1>{routeStatus}</>
+          ) : (
+            <h2>{title} {routeStatus}</h2>
+          )}
           <p>
-            <MapPin size={15} />
-            {route.region || 'Região não informada'} <span>•</span>{' '}
-            {new Intl.DateTimeFormat('pt-BR', {
-              dateStyle: 'medium',
-              timeZone: 'UTC',
-            }).format(new Date(route.planned_date + 'T12:00:00Z'))}
+            <MapPin size={15} aria-hidden="true" />
+            <span>{route.region || 'Região não informada'}{plannedDate && ` · ${plannedDate}`}</span>
           </p>
         </div>
         <div className="route-summary-actions">
@@ -287,22 +339,11 @@ export default function RoutePanel({
               Atribuição / liberar
             </button>
           )}
-          {route.state === 'planned' && (
+          {route.state === 'planned' && !displayLabel && (
             <button
               className="btn primary"
-              disabled={
-                busy || !route.released || !items.length || changed || builder
-              }
-              onClick={() =>
-                void act(
-                  () =>
-                    rpc('start_route', {
-                      p_route: route.id,
-                      p_version: route.version,
-                    }),
-                  'Rota iniciada. Boa viagem!',
-                )
-              }
+              disabled={!canStart}
+              onClick={() => void startRoute()}
             >
               <Play size={17} />
               Iniciar esta rota
@@ -376,9 +417,14 @@ export default function RoutePanel({
             className={'btn ' + (mapVisible ? 'secondary' : 'primary')}
             onClick={() => setMapVisible(!mapVisible)}
           >
-            <Map size={17} />
-            {mapVisible ? 'Só lista' : 'Mostrar mapa'}
+            {mapVisible ? <List size={17} /> : <Map size={17} />}
+            {mapVisible ? 'Lista' : 'Mostrar mapa'}
           </button>
+          {onShowAllRoutes && (
+            <button className="btn secondary" onClick={onShowAllRoutes}>
+              Lista de todas as rotas
+            </button>
+          )}
           {editable && !builder && !changed && (
             <button
               className="btn primary"
@@ -427,7 +473,7 @@ export default function RoutePanel({
         <div className="stops-panel panel">
           <div className="stops-title">
             <h3>
-              Suas paradas <span>{items.length}</span>
+              {displayLabel ? 'Pedidos da rota' : 'Suas paradas'} <span>{items.length}</span>
             </h3>
             <span className="muted">Ordem manual</span>
           </div>
@@ -506,19 +552,7 @@ export default function RoutePanel({
                     )}
                   </div>
                   <div className="stop-body">
-                    <p>{d.address}</p>
-                    <small>
-                      {d.city} / {d.state} ·{' '}
-                      {d.postal_code || 'CEP não informado'}
-                    </small>
-                    <div className="stop-meta">
-                      <span>NF {d.invoice_number || '—'}</span>
-                      <span>
-                        <Package size={13} />
-                        {d.volumes ?? '—'} vol.
-                      </span>
-                      <DeliveryStatus status={d.status} />
-                    </div>
+                    <DeliveryInformation delivery={d} />
                   </div>
                   <div className="stop-actions">
                     {builder && d.status !== 'delivered' ? (
@@ -606,15 +640,9 @@ export default function RoutePanel({
                   </button>
                 </div>
                 <h3>{detail.customer}</h3>
-                <p>
-                  {detail.address} · {detail.city}/{detail.state}
-                </p>
+                <DeliveryInformation delivery={detail} />
                 <div className="detail-tags">
-                  <span>Pedido {detail.order_number || '—'}</span>
-                  <span>
-                    NF {detail.invoice_number || '—'} /{' '}
-                    {detail.invoice_series || '—'}
-                  </span>
+                  {detail.invoice_series && <span>Série {detail.invoice_series}</span>}
                   <span>{detail.weight ?? '—'} kg</span>
                 </div>
                 {detail.phone && (
@@ -692,6 +720,7 @@ export default function RoutePanel({
                       Conferir endereço
                     </button>
                   )}
+                  {moveAction}
                 </div>
               </div>
             ) : (
@@ -712,11 +741,14 @@ export default function RoutePanel({
         )}
       </div>
       {!mapVisible && detail && (
-        <div className="panel list-detail">
-          <h3>{detail.customer}</h3>
-          <p>
-            {detail.address} · {detail.city}/{detail.state}
-          </p>
+        <div className="panel list-detail" ref={listDetail} tabIndex={-1} aria-label="Detalhes da entrega">
+          <div className="detail-heading">
+            <h3>Parada {detail.position} · {detail.customer}</h3>
+            <button className="icon-btn" aria-label="Fechar detalhes" onClick={() => setSelected(null)}>
+              <X size={17} />
+            </button>
+          </div>
+          <DeliveryInformation delivery={detail} />
           <div className="detail-actions">
             <button
               className="btn primary"
@@ -743,7 +775,16 @@ export default function RoutePanel({
                 Conferir endereço
               </button>
             )}
+            {moveAction}
           </div>
+        </div>
+      )}
+      {displayLabel && route.state === 'planned' && (
+        <div className="driver-start">
+          {startBlocked && <p>Conclua a rota em andamento para iniciar outra.</p>}
+          <button className="btn primary" disabled={!canStart} onClick={() => openModal('start')}>
+            <Play size={17} aria-hidden="true" /> Iniciar {title}
+          </button>
         </div>
       )}
       {modal && (
@@ -755,6 +796,8 @@ export default function RoutePanel({
               navigate: 'Abrir navegação',
               history: 'Histórico da rota',
               configure: 'Atribuição e liberação',
+              start: `Iniciar ${title}`,
+              regroup: 'Revisar agrupamento',
             }[modal]
           }
           onClose={() => {
@@ -765,6 +808,36 @@ export default function RoutePanel({
             <p className="notice error" role="alert">
               {formError}
             </p>
+          )}
+          {modal === 'start' && (
+            <>
+              <p>Confirma o início da {title} com {items.length} entregas na sequência exibida?</p>
+              <div className="actions">
+                <button className="btn secondary" disabled={busy} onClick={() => setModal(null)}>Voltar à conferência</button>
+                <button className="btn primary" disabled={!canStart} onClick={() => void startRoute()}>Confirmar início</button>
+              </div>
+            </>
+          )}
+          {modal === 'regroup' && detail && (
+            <form onSubmit={moveDelivery}>
+              <p>{detail.customer} · {detail.district || detail.city}</p>
+              <p className="notice info">
+                {proposal ? `Sugestão por proximidade: ${proposal.name}. Confira antes de mover.`
+                  : 'Sem evidência suficiente para sugerir uma rota. Confira os endereços antes de escolher.'}
+              </p>
+              <Field label="Rota de destino">
+                <select name="target" required defaultValue={proposal?.id ?? ''}>
+                  <option value="">Selecione uma rota</option>
+                  {moveTargets.map((target) => (
+                    <option key={target.id} value={target.id}>
+                      {target.name} · {target.region || 'Região não informada'} · {target.released ? 'Liberada' : 'Não liberada'}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <p>A entrega vai para o fim da rota escolhida. A liberação das rotas segue como está.</p>
+              <button className="btn primary" disabled={busy}>{busy ? <Busy /> : 'Confirmar transferência'}</button>
+            </form>
           )}
           {modal === 'navigate' && detail && (
             <>
@@ -858,6 +931,9 @@ export default function RoutePanel({
                 />
               </Field>
               <div className="form-grid">
+                <Field label="Bairro">
+                  <input name="district" defaultValue={detail.district ?? ''} maxLength={150} />
+                </Field>
                 <Field label="Cidade">
                   <input name="city" defaultValue={detail.city} required />
                 </Field>
@@ -879,7 +955,6 @@ export default function RoutePanel({
                     pattern="[0-9]{5}-?[0-9]{3}"
                   />
                 </Field>
-                <span />
                 <Field label="Latitude">
                   <input
                     type="number"

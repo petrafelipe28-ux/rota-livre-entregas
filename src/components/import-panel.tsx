@@ -20,6 +20,7 @@ import {
 } from '@/lib/imports';
 import { db, rpc } from '@/lib/supabase';
 import { isDemo } from '@/lib/demo';
+import { displayBrl } from '@/lib/delivery-display';
 import type { Route, Profile } from '@/lib/types';
 import { Field as FormField, Busy, Empty } from './ui';
 export default function ImportPanel({
@@ -155,7 +156,7 @@ export default function ImportPanel({
   }
   function template() {
     const csv =
-      'Referência da entrega;Pedido;Nota fiscal;Série;Chave NF-e;Cliente;Endereço completo;CEP;Cidade;UF;Volumes;Peso;Telefone;Motorista;Rota;Data prevista;Latitude;Longitude\r\n';
+      'Referência da entrega;Pedido;Nota fiscal;Série;Valor da NF;Valor do pedido;Chave NF-e;Cliente;Endereço completo;Bairro;CEP;Cidade;UF;Volumes;Peso;Telefone;Motorista;Rota;Data prevista;Latitude;Longitude\r\n';
     const a = document.createElement('a');
     a.href = URL.createObjectURL(
       new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }),
@@ -377,11 +378,13 @@ export default function ImportPanel({
                           {p.row.invoice_number || '—'}
                         </small>
                         {p.row.delivery_reference && <small>{p.row.delivery_reference}</small>}
+                        <small>Valor da NF · {displayBrl(p.row.invoice_amount)}</small>
+                        <small>Valor do pedido · {displayBrl(p.row.order_amount)}</small>
                       </td>
                       <td>
                         {p.row.address}
                         <small>
-                          {p.row.city} / {p.row.state} · {p.row.postal_code}
+                          {p.row.district && `${p.row.district} · `}{p.row.city}/{p.row.state} · {p.row.postal_code}
                         </small>
                       </td>
                       <td>

@@ -68,6 +68,7 @@ No SQL Editor do **novo projeto**, aplique uma vez e nesta ordem:
 1. `supabase/migrations/202611160001_initial.sql`
 2. `supabase/migrations/202611160002_storage.sql`
 3. `supabase/migrations/202611160003_security.sql`
+4. `supabase/migrations/202611180004_driver_routes.sql`
 
 As migrations são versionadas e não devem ser reaplicadas manualmente. Alternativamente, vincule **explicitamente o novo projeto** pelo Supabase CLI e use `supabase db push`. Não há comandos que escolham um projeto remoto automaticamente neste repositório.
 
@@ -100,6 +101,14 @@ Abra `http://localhost:3000`. Após mudar variáveis, reinicie o servidor. Para 
 
 ## 4. Fluxo operacional
 
+### Conferência de rotas pelo motorista
+
+O motorista começa em **Seu caminho.** e consulta apenas rotas próprias, liberadas e com pedidos. Os rótulos **ROTA 1** a **ROTA 15** são numeração da tela. Quando houver mais rotas cadastradas, o seletor de grupos dá acesso às demais. Abrir uma rota mostra todos os pedidos na sequência salva. O botão **Iniciar ROTA X** aparece depois da lista e pede confirmação. Em **Lista**, cada rota pode ser expandida, com acesso ao mapa e à sequência.
+
+No CSV ou Excel, mapeie as colunas opcionais **Bairro**, **Valor da NF** e **Valor do pedido**. O XML preenche somente o total fiscal `total/ICMSTot/vNF` e o bairro do endereço escolhido. Valores ausentes aparecem como **Valor não informado**. Os dois valores também saem em colunas distintas na exportação Excel.
+
+O gestor pode selecionar uma entrega pendente e abrir **Revisar agrupamento**. A sugestão usa exclusivamente coordenadas conferidas. Ela exige dois pontos da rota candidata a até 3 km em linha reta, nenhum ponto conferido da candidata a mais de 8 km e uma diferença de pelo menos 500 m em relação às alternativas comparadas. Sem evidência suficiente, o gestor escolhe manualmente. A transferência exige confirmação e só ocorre entre rotas planejadas do mesmo motorista e da mesma data. A entrega vai para o fim da rota escolhida, com registro no histórico de origem e destino.
+
 ### Gestor
 
 1. Entre com seu usuário gestor.
@@ -126,7 +135,7 @@ Abra `http://localhost:3000`. Após mudar variáveis, reinicie o servidor. Para 
 
 ## 5. Mapas, privacidade e modalidade sugerida
 
-O mapa usa Leaflet local e coordenadas validadas pelo gestor. Sem provedor externo, ele apresenta marcadores em um plano geográfico com pan/zoom, sem ruas ou trajetos inventados. Sem coordenadas, o estado vazio explica a conferência necessária. **Só lista** está disponível a qualquer momento, inclusive quando o mapa falhar.
+O mapa usa Leaflet local e coordenadas validadas pelo gestor. Sem provedor externo, ele apresenta marcadores em um plano geográfico com pan/zoom, sem ruas ou trajetos inventados. Sem coordenadas, o estado vazio explica a conferência necessária. **Lista** está disponível a qualquer momento, inclusive quando o mapa falhar.
 
 Não há geocodificação, coleta de localização ou envio automático de endereços. Antes de ativar uma base cartográfica, o responsável deve aprovar fornecedor, licença, custos e privacidade. Tiles externos podem revelar IP e região visualizada, mesmo sem receber o endereço em texto. Após essa aprovação, configure:
 

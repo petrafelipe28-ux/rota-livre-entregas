@@ -41,6 +41,12 @@ test('PostgreSQL: permissões, rotas, sequência, importação e histórico', as
         'utf8',
       ),
     );
+    await pg.exec(
+      await readFile(
+        new URL('../supabase/migrations/202611180004_driver_routes.sql', import.meta.url),
+        'utf8',
+      ),
+    );
     const manager = randomUUID(),
       driver = randomUUID(),
       other = randomUUID();
@@ -505,6 +511,64 @@ test('PostgreSQL: permissões, rotas, sequência, importação e histórico', as
       ]), /check constraint/);
       const saved = await as(manager, 'select delivery_reference from deliveries where route_id = $1 order by position', [id]);
       assert.deepEqual(saved.rows.map((row) => row.delivery_reference), ['Carga-1', 'Carga-2']);
+    });
+    await t.test('valores separados e bairro persistem e seguem protegidos pelo RLS', async () => {
+      const target = (await call(manager, 'create_route', [
+        'Valores', 'Centro', '2026-11-18', driver, null,
+      ])).rows[0].result;
+      const invoice = { ...rows[0], delivery_reference: 'fiscal-1', district: 'Centro', invoice_amount: 1250.90, order_amount: 0 };
+      const legacy = { ...rows[1], delivery_reference: 'fiscal-2' };
+      await assert.rejects(call(manager, 'import_deliveries', [
+        target, 1, JSON.stringify([invoice, { ...legacy, invoice_amount: 10.123 }]),
+      ]), /check constraint/);
+      await call(manager, 'import_deliveries', [target, 1, JSON.stringify([invoice, legacy])]);
+      await call(manager, 'configure_route', [target, 2, driver, null, true]);
+      const sql = 'select id, district, invoice_amount::float8 as total_nf, order_amount::float8 as total_pedido from deliveries where route_id = $1 order by position';
+      const saved = (await as(driver, sql, [target])).rows;
+      assert.deepEqual(saved.map(({ district, total_nf, total_pedido }) => [district, total_nf, total_pedido]), [
+        ['Centro', 1250.9, 0], [null, null, null],
+      ]);
+      assert.deepEqual((await as(other, sql, [target])).rows, []);
+      const verify = [saved[0].id, 3, invoice.address, invoice.city, invoice.state, invoice.postal_code, -23.55, -46.63, 'Vila Aurora'];
+      await assert.rejects(call(driver, 'verify_address', verify), /gestor/);
+      await call(manager, 'verify_address', verify);
+      assert.equal((await as(driver, sql, [target])).rows[0].district, 'Vila Aurora');
+    });
+    await t.test('transferência manual exige gestor, duas versões e rotas planejadas do mesmo motorista no mesmo dia', async () => {
+      const newRoute = async (name: string, assignee = driver, date = '2026-11-18') =>
+        (await call(manager, 'create_route', [name, 'Centro', date, assignee, null])).rows[0].result;
+      const source = await newRoute('Origem');
+      const target = await newRoute('Destino');
+      const foreign = await newRoute('Rota alheia', other);
+      const otherDay = await newRoute('Outro dia', driver, '2026-11-17');
+      const seed = (n: number) => ({ ...rows[n - 1], delivery_reference: 'transfer-' + n, invoice_amount: 19.5 });
+      await call(manager, 'import_deliveries', [source, 1, JSON.stringify([seed(1), seed(2), seed(3)])]);
+      await call(manager, 'import_deliveries', [target, 1, JSON.stringify([seed(4)])]);
+      await call(manager, 'configure_route', [source, 2, driver, null, true]);
+      await call(manager, 'configure_route', [target, 2, driver, null, true]);
+      const moved = (await as(driver, "select id from deliveries where delivery_reference = 'transfer-2'")).rows[0].id;
+      const args = [moved, source, 3, target, 3];
+      await assert.rejects(call(driver, 'move_planned_delivery', args), /gestor/);
+      await assert.rejects(call(manager, 'move_planned_delivery', [moved, source, 2, target, 3]), /Rota alterada/);
+      await assert.rejects(call(manager, 'move_planned_delivery', [moved, source, 3, target, 2]), /Rota alterada/);
+      await assert.rejects(call(manager, 'move_planned_delivery', [moved, source, 3, foreign, 1]), /mesmo motorista/);
+      await assert.rejects(call(manager, 'move_planned_delivery', [moved, source, 3, otherDay, 1]), /mesma data/);
+      await call(manager, 'move_planned_delivery', args);
+      const positions = 'select delivery_reference, position from deliveries where route_id=$1 order by position';
+      assert.deepEqual((await as(driver, positions, [source])).rows, [
+        { delivery_reference: 'transfer-1', position: 1 }, { delivery_reference: 'transfer-3', position: 2 },
+      ]);
+      assert.deepEqual((await as(driver, positions, [target])).rows, [
+        { delivery_reference: 'transfer-4', position: 1 }, { delivery_reference: 'transfer-2', position: 2 },
+      ]);
+      assert.deepEqual((await as(other, positions, [target])).rows, []);
+      assert.equal((await as(driver, 'select invoice_amount::float8 as amount from deliveries where id=$1', [moved])).rows[0].amount, 19.5);
+      const log = (await as(driver, "select kind, actor_id from events where delivery_id = $1 order by kind", [moved])).rows;
+      assert.deepEqual(log, [
+        { kind: 'delivery_moved_in', actor_id: manager }, { kind: 'delivery_moved_out', actor_id: manager },
+      ]);
+      await call(driver, 'start_route', [target, 4]);
+      await assert.rejects(call(manager, 'move_planned_delivery', [moved, target, 5, source, 4]), /rotas planejadas/);
     });
     await t.test('cadastro tem cota por gestor e desativação autorizada', async () => {
       await assert.rejects(call(driver, 'reserve_driver_admin_action', []), /gestor/);

@@ -2,7 +2,7 @@
 
 ## Suíte da revisão de segurança
 
-O workflow em `.github/workflows/checks.yml` executa `npm run typecheck`, `npm test`, `npm run build` e `npm audit`. A suíte cobre as três migrations em PGlite, inclusive as permissões padrão que o Supabase pode conceder. Também verifica a cota por gestor, a privacidade do bucket, a API com Supabase simulado, a CSP da demonstração e arquivos inválidos. O [roteiro de segurança](SEGURANCA.md) detalha os testes hospedados antes de utilizar dados reais.
+O workflow em `.github/workflows/checks.yml` executa `npm run typecheck`, `npm test`, `npm run build` e `npm audit`. A suíte cobre as quatro migrations em PGlite, inclusive as permissões padrão que o Supabase pode conceder. Também verifica a cota por gestor, a privacidade do bucket, a API com Supabase simulado, a CSP da demonstração e arquivos inválidos. Os testes das rotas do motorista cobrem numeração, isolamento, valores importados, recomendações por proximidade e transferências manuais sob controle de versão. O [roteiro de segurança](SEGURANCA.md) detalha os testes hospedados antes de utilizar dados reais.
 
 ## Executado nesta entrega
 
@@ -61,7 +61,7 @@ Use pelo menos Chrome e Safari, telas de 360, 390, 768 e 1440 px. Em dispositivo
 12. Abra a mesma rota em duas sessões. Salve uma mudança na primeira; a segunda deve receber conflito ao salvar versão antiga.
 13. Marque uma entrega como entregue. Reorganize as restantes e confira que a concluída mantém sua posição.
 14. Registre em andamento, não entregue e reagendada. Confirme exigência de motivo/data e histórico com usuário, data e horário de Brasília.
-15. Use **Só lista**. Bloqueie carregamento do mapa no navegador: lista, detalhes, sequência e status devem continuar disponíveis.
+15. Use **Lista**. Bloqueie o carregamento do mapa no navegador e confira a lista, os detalhes, a sequência e os status.
 16. Sem internet, verifique o aviso e erros de gravação; não deve haver mensagem de sucesso sem confirmação do banco. Esta versão não promete operação offline sincronizada.
 17. Abra Google Maps e Waze. Antes da confirmação, não deve haver chamada a esses provedores. Após confirmar, confira o destino enviado.
 18. No gestor, filtre data/status e busque por pedido, cliente e NF. Atualize dados e compare indicadores com registros. Exporte Excel e confira filtros/quantidades.

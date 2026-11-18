@@ -7,9 +7,12 @@ export const importFields = {
   order_number: 'Pedido',
   invoice_number: 'Nota fiscal',
   invoice_series: 'Série',
+  invoice_amount: 'Valor da NF',
+  order_amount: 'Valor do pedido',
   nfe_key: 'Chave NF-e',
   customer: 'Cliente',
   address: 'Endereço completo',
+  district: 'Bairro',
   postal_code: 'CEP',
   city: 'Cidade',
   state: 'UF',
@@ -29,9 +32,12 @@ export type ImportRow = {
   order_number: string;
   invoice_number: string;
   invoice_series: string;
+  invoice_amount?: number | null;
+  order_amount?: number | null;
   nfe_key: string;
   customer: string;
   address: string;
+  district?: string;
   postal_code: string;
   city: string;
   state: string;
@@ -62,9 +68,12 @@ const aliases: Record<Field, string[]> = {
     'invoice_number',
   ],
   invoice_series: ['serie', 'invoice_series'],
+  invoice_amount: ['valor da nf', 'valor nf', 'valor da nf e', 'valor nf e', 'valor da nota fiscal', 'valor nota fiscal', 'valor total da nf e', 'vnf', 'invoice_amount'],
+  order_amount: ['valor do pedido', 'valor pedido', 'valor total do pedido', 'total do pedido', 'order_amount'],
   nfe_key: ['chave', 'chave nfe', 'chave nf e', 'chave de nf e', 'nfe_key'],
   customer: ['cliente', 'destinatario', 'customer'],
   address: ['endereco', 'endereco completo', 'address'],
+  district: ['bairro', 'bairro de entrega', 'district'],
   postal_code: ['cep', 'postal_code'],
   city: ['cidade', 'municipio', 'city'],
   state: ['uf', 'estado', 'state'],
@@ -94,6 +103,14 @@ export function suggestMapping(headers: string[]) {
 }
 function numeric(v: string) {
   return v.trim() === '' ? null : Number(v.replace(',', '.'));
+}
+function money(value: string) {
+  const text = value.replace(/^R\$\s*/i, '');
+  if (!value) return null;
+  if (/^\d+(?:\.\d{1,2})?$/.test(text)) return Number(text);
+  if (/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(text))
+    return Number(text.replace(/\./g, '').replace(',', '.'));
+  return NaN;
 }
 function date(v: string) {
   if (!v.trim()) return null;
@@ -126,9 +143,12 @@ export function previewRows(
       order_number: get('order_number'),
       invoice_number: get('invoice_number'),
       invoice_series: get('invoice_series'),
+      invoice_amount: money(get('invoice_amount')),
+      order_amount: money(get('order_amount')),
       nfe_key: get('nfe_key').replace(/\s/g, ''),
       customer: get('customer'),
       address: get('address'),
+      district: get('district'),
       postal_code: get('postal_code').replace(/\D/g, ''),
       city: get('city'),
       state: get('state').toUpperCase(),
@@ -146,6 +166,14 @@ export function previewRows(
     };
     const errors: string[] = [],
       warnings: string[] = [];
+    for (const [amount, label] of [
+      [row.invoice_amount, 'Valor da NF'],
+      [row.order_amount, 'Valor do pedido'],
+    ] as const) {
+      if (amount != null && (!Number.isFinite(amount) || amount < 0 || amount > 9999999999999.99))
+        errors.push(`${label} inválido. Informe um valor em reais com até duas casas decimais.`);
+    }
+    if ((row.district?.length ?? 0) > 150) errors.push('Bairro deve ter até 150 caracteres');
     if (!row.customer || row.customer.length > 250)
       errors.push('Cliente obrigatório (até 250 caracteres)');
     if (
@@ -345,6 +373,9 @@ export function parseNfe(xml: string): RawRow {
     dest = info.dest ?? {},
     delivery = info.entrega,
     addr = delivery ?? dest.enderDest ?? {};
+  const fiscalTotal = info.total?.ICMSTot?.vNF;
+  if (fiscalTotal != null && (typeof fiscalTotal !== 'string' || !/^\d{1,13}(?:\.\d{1,2})?$/.test(fiscalTotal)))
+    throw new Error('Valor total da NF-e inválido.');
   const volumes = info.transp?.vol
     ? Array.isArray(info.transp.vol)
       ? info.transp.vol
@@ -362,11 +393,14 @@ export function parseNfe(xml: string): RawRow {
     order_number: String(info.compra?.xPed ?? ''),
     invoice_number: String(ide.nNF ?? ''),
     invoice_series: String(ide.serie ?? ''),
+    invoice_amount: fiscalTotal ?? '',
+    order_amount: '',
     nfe_key: String(info['@_Id'] ?? '').replace(/^NFe/, ''),
     customer: String(dest.xNome ?? ''),
-    address: [addr.xLgr, addr.nro, addr.xCpl, addr.xBairro]
+    address: [addr.xLgr, addr.nro, addr.xCpl]
       .filter(Boolean)
       .join(', '),
+    district: String(addr.xBairro ?? ''),
     postal_code: String(addr.CEP ?? ''),
     city: String(addr.xMun ?? ''),
     state: String(addr.UF ?? ''),
