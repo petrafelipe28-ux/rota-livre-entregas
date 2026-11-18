@@ -1,0 +1,26 @@
+ROTA LIVRE - TESTAR NO WINDOWS
+
+Este pacote inclui a demonstracao atualizada em /demo e o projeto original.
+Nao exige Supabase para testar a demonstracao. Nao publica no Render.
+
+1. Instale Node.js 24 pelo site oficial https://nodejs.org/.
+2. Extraia todo este ZIP. Abra a pasta rota-livre (onde esta package.json).
+3. Na barra de endereco do Explorador de Arquivos, digite cmd e pressione Enter.
+4. No terminal que abrir, execute:
+
+   npm.cmd ci
+   npm.cmd run dev
+
+5. Aguarde a mensagem Ready. Mantenha esse terminal aberto.
+6. Abra http://localhost:3000/demo no Chrome do seu Windows.
+7. No seletor Testar como, alterne entre a gestora Marina e a motorista Ana.
+8. Como Ana, abra Centro - manha; escolha a primeira entrega pelo mapa,
+   reorganize as paradas e clique Salvar sequencia.
+
+Tudo em /demo e ficticio e salvo somente no navegador. Consulte a faixa amarela
+Demo x banco real para saber as diferencas. Detalhes em docs/DEMONSTRACAO.md.
+Use apenas dados ficticios. Nao informe chaves secretas nesta demonstracao.
+
+Se aparecer porta 3000 ocupada, encerre o outro servidor ou execute:
+   npm.cmd run dev -- --port 3001
+E abra http://localhost:3001/demo.

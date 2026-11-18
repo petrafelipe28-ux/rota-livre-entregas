@@ -1,5 +1,21 @@
 # Rota Livre
 
+## Baixar e testar no Windows
+
+Repositório privado: https://github.com/petrafelipe28-ux/rota-livre-entregas
+
+No GitHub, use **Code → Download ZIP** (é necessário estar conectado à conta com acesso). Extraia todo o ZIP e abra a pasta que contém `package.json`. Instale Node.js 24 pelo site oficial https://nodejs.org/ e siga `COMECAR-NO-WINDOWS.txt`.
+
+No Prompt de Comando aberto nessa pasta:
+
+```bat
+npm.cmd ci
+npm.cmd run dev
+```
+
+Aguarde a mensagem **Ready**, mantenha o terminal aberto e acesse http://localhost:3000/demo no Chrome do seu Windows. A demonstração não exige Supabase. Nenhum desses comandos publica no Render.
+
+
 ## Prévia sem Supabase (adicionada após a entrega inicial)
 
 Para testar o projeto existente antes de publicar no Render, execute `npm run dev` e abra `/demo`. Há perfis de gestor e motoristas, rotas/entregas fictícias, mapa ilustrativo interativo e sequência persistente apenas no navegador. O acesso real em `/` permanece separado e depende do Supabase. A faixa amarela identifica a demonstração e permite alternar perfis/reiniciar os dados. Consulte [o roteiro e as limitações](docs/DEMONSTRACAO.md). Não houve deploy no Render.
