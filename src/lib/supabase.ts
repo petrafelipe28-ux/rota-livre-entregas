@@ -25,11 +25,20 @@ export function db() {
 }
 export async function rpc(name: string, args: Record<string, unknown>) {
   const { data, error } = await db().rpc(name, args);
-  if (error)
-    throw new Error(
-      error.code === '23505'
-        ? 'Registro duplicado ou motorista com outra rota em andamento. Confira antes de tentar novamente.'
-        : error.message,
-    );
+  if (error) {
+    if (isDemo() || error.code === 'P0001') throw new Error(error.message);
+    if (error.code === '23505')
+      throw new Error(
+        name === 'import_deliveries'
+          ? 'Entrega duplicada. Confira a referência, o pedido e a nota fiscal.'
+          : 'Registro duplicado ou motorista com outra rota em andamento.',
+      );
+    if (error.code === '40001') throw new Error('Rota alterada. Recarregue antes de continuar.');
+    if (error.code === '42501') throw new Error('Seu perfil não tem acesso a esta operação.');
+    if (error.code === 'PGRST301' || error.code === 'PGRST303')
+      throw new Error('Sessão inválida ou expirada. Entre novamente.');
+    if (/^(22|23)/.test(error.code)) throw new Error('Confira os dados informados.');
+    throw new Error('Não foi possível concluir a operação. Tente novamente.');
+  }
   return data;
 }

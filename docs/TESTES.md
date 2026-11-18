@@ -1,5 +1,9 @@
 # Verificação e homologação
 
+## Suíte da revisão de segurança
+
+O workflow em `.github/workflows/checks.yml` executa `npm run typecheck`, `npm test`, `npm run build` e `npm audit`. A suíte cobre as três migrations em PGlite, inclusive as permissões padrão que o Supabase pode conceder. Também verifica a cota por gestor, a privacidade do bucket, a API com Supabase simulado, a CSP da demonstração e arquivos inválidos. O [roteiro de segurança](SEGURANCA.md) detalha os testes hospedados antes de utilizar dados reais.
+
 ## Executado nesta entrega
 
 `npm test`: 30 testes aprovados em Node.js 24. Banco PostgreSQL real embarcado via PGlite, com as migrations do projeto e papéis/RLS de teste. Os demais testes leem arquivos CSV e XLSX reais gerados no teste, e XML NF-e sintético. Os dados fictícios são exclusivos dos testes e não são carregados no produto.

@@ -27,6 +27,7 @@ export type Delivery = {
   invoice_number: string;
   invoice_series: string;
   nfe_key: string;
+  delivery_reference?: string;
   volumes: number | null;
   weight: number | null;
   phone: string;

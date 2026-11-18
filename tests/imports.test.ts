@@ -8,6 +8,7 @@ import {
   importFields,
 } from '../src/lib/imports';
 import { Workbook } from 'exceljs';
+import { spreadsheetValues } from '../src/lib/spreadsheet-values';
 const raw = {
   Pedido: '123',
   Cliente: 'Mercado A',
@@ -92,6 +93,49 @@ test('prévia identifica duplicidades no lote e no banco', () => {
     /duplicidade/,
   );
 });
+test('entregas distintas podem compartilhar pedido e nota com referências próprias', () => {
+  const rows = [
+    { ...raw, 'Referência da entrega': 'Exp-001' },
+    { ...raw, 'Referência da entrega': 'Exp-002' },
+    { ...raw, 'Referência da entrega': 'exp-001' },
+  ];
+  const result = previewRows(rows, suggestMapping(Object.keys(rows[0])));
+  assert.equal(result[0].errors.length, 0);
+  assert.equal(result[1].errors.length, 0);
+  assert.match(result[2].errors.join(' '), /duplicidade/);
+});
+test('CSV rejeita cabeçalho repetido e limites de linhas e colunas', async () => {
+  await assert.rejects(
+    parseFile(new File(['Pedido,Pedido\n1,2'], 'repetido.csv')),
+    /repetidos/,
+  );
+  const columns = Array.from({ length: 61 }, (_, i) => 'Coluna' + i);
+  await assert.rejects(
+    parseFile(new File([columns.join(',') + '\n' + columns.join(',')], 'largura.csv')),
+    /Cabeçalhos/,
+  );
+  const csv = (n: number) => new File([
+    'Pedido,Cliente\n' + Array.from({ length: n }, (_, i) => `${i},Cliente`).join('\n'),
+  ], 'entregas.csv');
+  assert.equal((await parseFile(csv(1000))).length, 1000);
+  await assert.rejects(parseFile(csv(1001)), /1\.000/);
+});
+test('XLSX rejeita um arquivo truncado antes da leitura', async () => {
+  const book = new Workbook();
+  book.addWorksheet('Entregas').addRow(['Pedido']);
+  const contents = await book.xlsx.writeBuffer();
+  await assert.rejects(parseFile(new File([contents.slice(0, 90)], 'truncado.xlsx')), /Estrutura XLSX inválida/);
+});
+test('exportação XLSX mantém texto e descarta estruturas de fórmula', async () => {
+  const book = new Workbook();
+  const sheet = book.addWorksheet('Entregas');
+  sheet.columns = [{ key: 'client' }, { key: 'notes' }];
+  sheet.addRow(spreadsheetValues({ client: '=1+2', notes: { formula: '1+2', result: 3 } }));
+  const exported = new Workbook();
+  await exported.xlsx.load(await book.xlsx.writeBuffer());
+  assert.equal(exported.worksheets[0].getCell('A1').value, '=1+2');
+  assert.equal(exported.worksheets[0].getCell('B1').value, null);
+});
 test('endereços, datas, números, chave e coordenadas inválidos são bloqueados', () => {
   const source = {
     ...raw,
@@ -130,5 +174,5 @@ test('limites e formatos proibidos', async () => {
       ),
     /1.000/,
   );
-  assert.equal(Object.keys(importFields).length, 17);
+  assert.equal(Object.keys(importFields).length, 18);
 });

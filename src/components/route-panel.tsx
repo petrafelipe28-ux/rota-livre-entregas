@@ -35,7 +35,7 @@ import { statusLabel, routeLabel, eventLabel } from '@/lib/types';
 import { reorder, selectSequence, nextDelivery } from '@/lib/sequence';
 import { rpc, db } from '@/lib/supabase';
 import { isDemo } from '@/lib/demo';
-import { Modal, Field, Empty, Busy } from './ui';
+import { Modal, Field, Empty, Busy, DeliveryStatus } from './ui';
 const DeliveryMap = dynamic(() => import('./delivery-map'), {
   ssr: false,
   loading: () => (
@@ -176,7 +176,7 @@ export default function RoutePanel({
         .eq('route_id', route.id)
         .order('created_at', { ascending: false })
         .limit(100);
-      if (error) throw error;
+      if (error) throw new Error('Não foi possível carregar o histórico da rota.');
       setEvents(data);
     } catch (e) {
       setFormError((e as Error).message);
@@ -517,9 +517,7 @@ export default function RoutePanel({
                         <Package size={13} />
                         {d.volumes ?? '—'} vol.
                       </span>
-                      <span className={'status-pill ' + d.status}>
-                        {statusLabel[d.status]}
-                      </span>
+                      <DeliveryStatus status={d.status} />
                     </div>
                   </div>
                   <div className="stop-actions">
@@ -685,7 +683,7 @@ export default function RoutePanel({
                         Atualizar entrega
                       </button>
                     )}
-                  {profile.role === 'manager' && editable && (
+                  {profile.role === 'manager' && editable && detail.status !== 'delivered' && (
                     <button
                       className="text-btn"
                       disabled={changed || builder}
@@ -736,7 +734,7 @@ export default function RoutePanel({
                 Atualizar entrega
               </button>
             )}
-            {profile.role === 'manager' && editable && (
+            {profile.role === 'manager' && editable && detail.status !== 'delivered' && (
               <button
                 className="btn secondary"
                 disabled={changed || builder}

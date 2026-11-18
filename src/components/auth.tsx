@@ -40,7 +40,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
   return (
     <div className="auth-page">
       <section className="auth-story">
-        <Logo light />
+        <Logo light full />
         <div className="story-content">
           <span className="eyebrow light">
             <span className="dot lime" /> MAIS LIBERDADE EM CADA ENTREGA
@@ -83,7 +83,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
       </section>
       <section className="auth-form">
         <div className="auth-mobile-logo">
-          <Logo />
+          <Logo full />
         </div>
         <div className="login-box">
           {demo ? (
@@ -200,7 +200,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
                 <li>
                   <CheckCircle2 size={20} />
                   <span>
-                    Aplique as duas migrations em{' '}
+                    Aplique as migrations numeradas em{' '}
                     <code>supabase/migrations</code>.
                   </span>
                 </li>

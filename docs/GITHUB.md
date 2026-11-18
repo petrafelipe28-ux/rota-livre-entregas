@@ -36,4 +36,4 @@ npm.cmd run dev
 
 Aguarde **Ready**, mantenha o terminal aberto e abra http://localhost:3000/demo no navegador do seu Windows. A demonstração usa dados fictícios e não exige Supabase. A operação real continua separada em `/` e depende da configuração descrita no README.
 
-O workflow de verificações é manual e não faz deploy. Não habilite publicação ou serviços pagos sem a autorização do responsável.
+O workflow de verificações roda em Pull Requests e alterações na `main`, além do disparo manual. Em Settings → Rules, configure a aprovação e a verificação **Validação / verify** como requisitos da branch principal, conforme os recursos disponíveis para seu repositório.

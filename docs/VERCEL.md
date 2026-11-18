@@ -1,5 +1,7 @@
 # Publicar a demonstração na Vercel sem instalar programas
 
+Para habilitar o ambiente real futuramente, use o [roteiro de segurança](SEGURANCA.md) e configure as variáveis do Supabase apenas no ambiente autorizado.
+
 O projeto já está no repositório privado exclusivo:
 https://github.com/petrafelipe28-ux/rota-livre-entregas
 

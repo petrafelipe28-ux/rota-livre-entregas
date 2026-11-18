@@ -1,4 +1,6 @@
-# Rota Livre
+# Rota Livre · Grupo Petra
+
+Para preparar e homologar o novo Supabase, consulte o [roteiro de segurança](docs/SEGURANCA.md).
 
 ## Prévia online na Vercel
 
@@ -24,7 +26,7 @@ Aguarde a mensagem **Ready**, mantenha o terminal aberto e acesse http://localho
 
 Para testar o projeto existente antes de publicar no Render, execute `npm run dev` e abra `/demo`. Há perfis de gestor e motoristas, rotas/entregas fictícias, mapa ilustrativo interativo e sequência persistente apenas no navegador. O acesso real em `/` permanece separado e depende do Supabase. A faixa amarela identifica a demonstração e permite alternar perfis/reiniciar os dados. Consulte [o roteiro e as limitações](docs/DEMONSTRACAO.md). Não houve deploy no Render.
 
-As referências abaixo a “sem dados de demonstração” descrevem o acesso real `/` da entrega inicial; a demonstração atual é opt-in em `/demo` e nunca grava no Supabase. A suíte agora soma 37 testes (30 originais e sete da demonstração).
+A demonstração fica em `/demo` e salva os dados fictícios no navegador. A suíte cobre banco, demonstração, importação, API, CSP e escolha da sequência.
 
 Sistema independente para gestão de entregas. Next.js 16, React 19, TypeScript, Tailwind CSS 4, Supabase Auth/PostgreSQL e Leaflet. Sem vínculo, infraestrutura ou dados do CD Logística. Nenhum serviço pago ou publicação é necessário para desenvolver.
 
@@ -65,6 +67,7 @@ No SQL Editor do **novo projeto**, aplique uma vez e nesta ordem:
 
 1. `supabase/migrations/202611160001_initial.sql`
 2. `supabase/migrations/202611160002_storage.sql`
+3. `supabase/migrations/202611160003_security.sql`
 
 As migrations são versionadas e não devem ser reaplicadas manualmente. Alternativamente, vincule **explicitamente o novo projeto** pelo Supabase CLI e use `supabase db push`. Não há comandos que escolham um projeto remoto automaticamente neste repositório.
 
@@ -141,13 +144,13 @@ Não remova atribuições obrigatórias. Não inclua tokens secretos em URLs pú
 - CSV UTF-8 com delimitador detectado; cabeçalhos na primeira linha.
 - XLSX: primeira aba, sem fórmulas, até 1.000 linhas e 60 colunas. Limites de ZIP interno reduzem risco de descompactação excessiva.
 - XML NF-e individual ou lote de até 100 arquivos, máximo de 1.000 entregas no total. Recusa XML malformado e declarações DTD/entidades.
-- 5 MB por arquivo; XML e planilha são lidos localmente. Não envie PDF/DANFE nesta versão.
+- 5 MB por arquivo e 25 MB por lote de arquivos. XML e planilha são lidos localmente. O banco aceita até 2 MiB de dados estruturados por lote. PDF/DANFE fica para uma fase futura.
 - Identificadores fiscais e CEP devem ser células de **texto** para preservar zeros e as 44 posições da chave. Números já arredondados pelo Excel não podem ser recuperados pelo sistema.
 - Datas: `AAAA-MM-DD` ou `DD/MM/AAAA`; números decimais aceitam vírgula ou ponto sem separador de milhar.
 - Cliente, endereço, cidade, UF, CEP e ao menos pedido/NF/chave são obrigatórios. Ausências são exibidas na prévia e precisam ser corrigidas. Volumes/peso ausentes permanecem nulos.
 - O XML prioriza `entrega`; na ausência, usa `dest/enderDest` com aviso. Endereços de qualquer origem precisam de conferência manual antes de aparecer no mapa.
 - Importações vão para uma rota de destino por lote. Motorista/rota informados na planilha precisam coincidir com o destino selecionado, pelo nome exato ou UUID. Separe lotes para destinos diferentes.
-- Duplicidades: chave NF-e global, pedido global e combinação NF/série/cliente sem distinguir maiúsculas. Caso sua operação tenha legítimas entregas parciais da mesma nota/pedido, será necessário modelar desdobramentos antes de importar; o sistema deliberadamente não aceita essas repetições na primeira versão.
+- Para desdobrar um pedido ou uma nota, informe uma referência única para cada entrega. O sistema rejeita a mesma referência em reimportações. Sem referência, vale a conferência por chave NF-e, pedido por cliente ou nota/série/cliente. Veja os exemplos no [roteiro de segurança](docs/SEGURANCA.md).
 - O banco revalida constraints e unicidade em uma transação. Um erro desfaz o lote inteiro, inclusive em importações concorrentes. Não há importação parcial silenciosa.
 
 ## 7. Segurança e arquitetura
@@ -180,7 +183,7 @@ ALLOW_INTEGRATION_TESTS=true npm run test:live
 
 Use somente projeto de homologação novo, nunca banco com operação real. O script cria contas/rotas de teste, testa logins e isolamento, grava/lê sequência com duas sessões, verifica duplicidades e limpa apenas os registros temporários criados por ele. A chave de serviço fica no processo, sem ser impressa. Consulte `docs/TESTES.md` para a lista de homologação visual, inclusive em celular.
 
-O workflow GitHub é manual (workflow_dispatch) e executa apenas verificações; não faz deploy. Custos/limites de execução de CI dependem das regras da conta GitHub. Nenhuma contratação ou upgrade é configurado.
+O GitHub Actions roda em Pull Requests para `main`, em alterações na `main` e em disparos manuais. O workflow verifica tipos, testes, build e dependências. Custos e limites do CI dependem da conta GitHub.
 
 ## 9. O que fica para depois
 

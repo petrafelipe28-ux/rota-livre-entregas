@@ -430,6 +430,8 @@ export class DemoStore {
     } else if (name === 'verify_address') {
       this.manager();
       if (!delivery) throw new Error('Entrega inexistente.');
+      if (route.state === 'completed' || delivery.status === 'delivered')
+        throw new Error('Entrega concluída é imutável.');
       if (
         !Number.isFinite(a.p_lat) ||
         !Number.isFinite(a.p_lng) ||

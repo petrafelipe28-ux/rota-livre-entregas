@@ -1,7 +1,9 @@
 import Papa from 'papaparse';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { z } from 'zod';
+import { validateXlsxArchive } from './xlsx-limit';
 export const importFields = {
+  delivery_reference: 'Referência da entrega',
   order_number: 'Pedido',
   invoice_number: 'Nota fiscal',
   invoice_series: 'Série',
@@ -23,6 +25,7 @@ export const importFields = {
 export type Field = keyof typeof importFields;
 export type RawRow = Record<string, string>;
 export type ImportRow = {
+  delivery_reference?: string;
   order_number: string;
   invoice_number: string;
   invoice_series: string;
@@ -49,6 +52,7 @@ export type Preview = {
   line: number;
 };
 const aliases: Record<Field, string[]> = {
+  delivery_reference: ['referencia da entrega', 'id da entrega', 'delivery_reference'],
   order_number: ['pedido', 'numero do pedido', 'order_number'],
   invoice_number: [
     'nf',
@@ -101,6 +105,7 @@ export function previewRows(
   raw: RawRow[],
   mapping: Record<Field, string>,
   existing: {
+    delivery_reference?: string;
     order_number: string;
     invoice_number: string;
     invoice_series: string;
@@ -112,8 +117,12 @@ export function previewRows(
   const seen = new Set<string>();
   for (const r of existing) for (const k of duplicateKeys(r)) seen.add(k);
   return raw.map((source, i) => {
-    const get = (k: Field) => (source[mapping[k]] ?? '').trim();
+    const get = (k: Field) => {
+      const key = mapping[k];
+      return key && Object.hasOwn(source, key) ? source[key].trim() : '';
+    };
     const row: ImportRow = {
+      delivery_reference: get('delivery_reference') || source.delivery_reference?.trim() || '',
       order_number: get('order_number'),
       invoice_number: get('invoice_number'),
       invoice_series: get('invoice_series'),
@@ -182,6 +191,11 @@ export function previewRows(
       errors.push('Informe pedido, nota fiscal ou chave NF-e');
     if (row.nfe_key && !/^\d{44}$/.test(row.nfe_key))
       errors.push('Chave NF-e deve conter 44 dígitos');
+    if (!/^[A-Za-z0-9._-]{0,100}$/.test(row.delivery_reference ?? ''))
+      errors.push('Referência deve ter até 100 caracteres: letras, números, ponto, traço ou sublinhado');
+    if (row.order_number.length > 150 || row.invoice_number.length > 100 ||
+        row.invoice_series.length > 30 || row.phone.length > 50)
+      errors.push('Pedido, nota, série ou telefone excede o tamanho permitido');
     if (
       row.volumes !== null &&
       (!Number.isInteger(row.volumes) ||
@@ -208,7 +222,7 @@ export function previewRows(
       errors.push('Campo excede 2.000 caracteres');
     const keys = duplicateKeys(row);
     if (keys.some((k) => seen.has(k)))
-      errors.push('Possível duplicidade de pedido, nota ou chave');
+      errors.push('Possível duplicidade. Use a referência única de cada entrega em caso de desdobramento.');
     for (const key of keys) seen.add(key);
     warnings.push(row.address_note);
     if (row.lat === null)
@@ -218,51 +232,25 @@ export function previewRows(
   });
 }
 export function duplicateKeys(row: {
+  delivery_reference?: string;
   order_number: string;
   invoice_number: string;
   invoice_series: string;
   customer: string;
   nfe_key: string;
 }) {
+  const reference = row.delivery_reference?.trim().toLowerCase();
+  if (reference) return [`delivery:${reference}`];
+  const customer = row.customer.trim().toLowerCase();
+  const order = row.order_number.trim();
+  const invoice = row.invoice_number.trim();
   return [
-    row.order_number ? `order:${row.order_number}` : '',
+    order ? `order:${JSON.stringify([order, customer])}` : '',
     row.nfe_key ? `key:${row.nfe_key}` : '',
-    row.invoice_number
-      ? `invoice:${row.invoice_number}|${row.invoice_series}|${row.customer.toLowerCase()}`
+    invoice
+      ? `invoice:${JSON.stringify([invoice, row.invoice_series.trim(), customer])}`
       : '',
   ].filter(Boolean);
-}
-function checkZip(data: ArrayBuffer) {
-  const view = new DataView(data);
-  let end = -1;
-  for (
-    let i = view.byteLength - 22;
-    i >= Math.max(0, view.byteLength - 65557);
-    i--
-  )
-    if (view.getUint32(i, true) === 0x06054b50) {
-      end = i;
-      break;
-    }
-  if (end < 0) throw new Error('Arquivo XLSX inválido.');
-  const entries = view.getUint16(end + 10, true),
-    offset = view.getUint32(end + 16, true);
-  if (entries > 500)
-    throw new Error('Planilha possui arquivos internos demais.');
-  let total = 0,
-    pos = offset;
-  for (let i = 0; i < entries; i++) {
-    if (pos + 46 > data.byteLength || view.getUint32(pos, true) !== 0x02014b50)
-      throw new Error('Estrutura XLSX inválida.');
-    total += view.getUint32(pos + 24, true);
-    if (total > 25 * 1024 * 1024)
-      throw new Error('Planilha descompactada excede 25 MB.');
-    pos +=
-      46 +
-      view.getUint16(pos + 28, true) +
-      view.getUint16(pos + 30, true) +
-      view.getUint16(pos + 32, true);
-  }
 }
 export async function parseFile(file: File): Promise<RawRow[]> {
   if (file.size > 5 * 1024 * 1024)
@@ -275,39 +263,49 @@ export async function parseFile(file: File): Promise<RawRow[]> {
       throw new Error('Salve o CSV com codificação UTF-8.');
     const result = Papa.parse<RawRow>(text, {
       header: true,
+      preview: 1001,
       skipEmptyLines: 'greedy',
       transformHeader: (h) => h.trim(),
     });
     if (result.errors.length)
-      throw new Error('CSV inválido: ' + result.errors[0].message);
+      throw new Error('CSV inválido. Confira cabeçalhos e quantidade de colunas.');
     if (
       !result.meta.fields?.length ||
+      result.meta.fields.length > 60 ||
+      result.meta.fields.some((header) => !header || header.length > 150) ||
+      Object.keys(result.meta.renamedHeaders ?? {}).length > 0 ||
       new Set(result.meta.fields).size !== result.meta.fields.length
     )
       throw new Error('Cabeçalhos inválidos ou repetidos');
-    if (result.data.length > 1000)
+    if (result.data.length > 1000 || result.meta.truncated)
       throw new Error('Limite de 1.000 linhas por lote.');
     return result.data;
   }
   if (ext === 'xlsx') {
     const buffer = await file.arrayBuffer();
-    checkZip(buffer);
+    await validateXlsxArchive(buffer);
     const { default: Excel } = await import('exceljs');
     const workbook = new Excel.Workbook();
-    await workbook.xlsx.load(buffer);
+    try {
+      await workbook.xlsx.load(buffer);
+    } catch {
+      throw new Error('Planilha inválida. Salve novamente no formato XLSX.');
+    }
     const sheet = workbook.worksheets[0];
     if (!sheet || sheet.rowCount > 1001 || sheet.columnCount > 60)
       throw new Error('Use a primeira aba, até 1.000 linhas e 60 colunas.');
     const headers: string[] = [];
     sheet.getRow(1).eachCell({ includeEmpty: true }, (cell, i) => {
+      if (cell.type === Excel.ValueType.Formula)
+        throw new Error('Substitua fórmulas por valores antes de importar.');
       headers[i - 1] = cell.text.trim();
     });
-    if (headers.some((h) => !h) || new Set(headers).size !== headers.length)
+    if (!headers.length || headers.some((h) => !h || h.length > 150) || new Set(headers).size !== headers.length)
       throw new Error('Cabeçalhos vazios ou repetidos.');
     const rows: RawRow[] = [];
     sheet.eachRow((r, n) => {
       if (n === 1) return;
-      const row: RawRow = {};
+      const row: RawRow = Object.create(null);
       headers.forEach((h, i) => {
         const v = r.getCell(i + 1);
         if (v.type === Excel.ValueType.Formula)
@@ -315,7 +313,7 @@ export async function parseFile(file: File): Promise<RawRow[]> {
         row[h] =
           v.value instanceof Date ? v.value.toISOString().slice(0, 10) : v.text;
       });
-      if (Object.values(row).some(Boolean)) rows.push(row);
+      if (Object.values(row).some(Boolean)) rows.push({ ...row });
     });
     return rows;
   }
@@ -327,13 +325,19 @@ export function parseNfe(xml: string): RawRow {
       'XML inseguro: declarações DTD/entidades não são permitidas.',
     );
   if (XMLValidator.validate(xml) !== true) throw new Error('XML malformado.');
-  const parsed = new XMLParser({
-    ignoreAttributes: false,
-    removeNSPrefix: true,
-    parseTagValue: false,
-    trimValues: true,
-    processEntities: false,
-  }).parse(xml);
+  let parsed;
+  try {
+    parsed = new XMLParser({
+      ignoreAttributes: false,
+      removeNSPrefix: true,
+      parseTagValue: false,
+      trimValues: true,
+      processEntities: false,
+      maxNestedTags: 32,
+    }).parse(xml);
+  } catch {
+    throw new Error('XML fora dos limites aceitos.');
+  }
   const info = (parsed.nfeProc?.NFe ?? parsed.NFe)?.infNFe;
   if (!info || Array.isArray(info))
     throw new Error('Arquivo não contém uma NF-e válida.');

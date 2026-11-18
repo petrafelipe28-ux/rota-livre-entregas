@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import type { Map as LMap } from 'leaflet';
-import type { Delivery } from '@/lib/types';
+import { statusLabel, type Delivery } from '@/lib/types';
+import { mapTileSource } from '@/lib/map-config';
 import { isDemo } from '@/lib/demo';
 import { MapPin, LocateFixed, Layers, AlertCircle } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
@@ -26,7 +27,7 @@ export default function DeliveryMap({
     (d) => d.address_verified && d.lat !== null && d.lng !== null,
   );
   const demo = isDemo();
-  const tiles = demo ? undefined : process.env.NEXT_PUBLIC_MAP_TILES_URL;
+  const tiles = demo ? undefined : mapTileSource(process.env.NEXT_PUBLIC_MAP_TILES_URL)?.template;
   useEffect(() => {
     let disposed = false;
     let observer: ResizeObserver | undefined;
@@ -47,13 +48,16 @@ export default function DeliveryMap({
             ],
             { attribution: 'Cenário fictício · base ilustrativa local' },
           ).addTo(instance);
-        if (tiles)
+        if (tiles) {
+          const attribution = document.createElement('span');
+          attribution.textContent = process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? '';
           L.tileLayer(tiles, {
-            attribution: process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? '',
+            attribution: attribution.innerHTML,
             maxZoom: 19,
           })
             .on('tileerror', () => setError(true))
             .addTo(instance);
+        }
         observer = new ResizeObserver(() => instance.invalidateSize());
         observer.observe(div.current);
         setReady(true);
@@ -73,17 +77,24 @@ export default function DeliveryMap({
     import('leaflet').then((L) => {
       if (disposed || !map.current) return;
       visible.forEach((d) => {
+        const label = document.createElement('span');
+        label.classList.add('stop-marker', d.status);
+        if (d.id === selected) label.classList.add('selected');
+        if (d.id === nextId) label.classList.add('next');
+        label.textContent =
+          String(d.position) +
+          ({ delivered: ' ✓', failed: ' !', rescheduled: ' ↻', pending: '', in_progress: '' }[d.status] ?? '');
         const icon = L.divIcon({
           className: 'stop-marker-wrap',
-          html: `<span class="stop-marker ${d.id === selected ? 'selected' : ''} ${d.id === nextId ? 'next' : ''} ${d.status === 'delivered' ? 'done' : ''}">${d.position}</span>`,
+          html: label,
           iconSize: [38, 46],
           iconAnchor: [19, 42],
         });
         const marker = L.marker([d.lat!, d.lng!], {
           icon,
           keyboard: true,
-          title: `Parada ${d.position}: ${d.customer}`,
-          alt: `Parada ${d.position}`,
+          title: `Parada ${d.position} · ${d.customer} · ${statusLabel[d.status]}`,
+          alt: `Parada ${d.position} · ${statusLabel[d.status]}`,
         })
           .addTo(map.current!)
           .on('click', () => onSelectRef.current(d.id));
@@ -170,7 +181,10 @@ export default function DeliveryMap({
           <i className="dot navy" /> Pendente
         </span>
         <span>
-          <i className="dot grey" /> Concluída
+          <span aria-hidden="true">✓</span> Concluída
+        </span>
+        <span>
+          <span aria-hidden="true">!</span> Ocorrência
         </span>
       </div>
       {items.length > visible.length && (

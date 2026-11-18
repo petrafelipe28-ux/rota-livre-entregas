@@ -33,10 +33,11 @@ import { configured, db, rpc } from '@/lib/supabase';
 import { demoStore, DEMO_MANAGER } from '@/lib/demo';
 import type { Profile, Route, Delivery, Vehicle, Status } from '@/lib/types';
 import { statusLabel, routeLabel } from '@/lib/types';
+import { spreadsheetValues } from '@/lib/spreadsheet-values';
 import Auth from './auth';
 import RoutePanel from './route-panel';
 import ImportPanel from './import-panel';
-import { Logo, Modal, Field, Empty, Busy } from './ui';
+import { Logo, Modal, Field, Empty, Busy, DeliveryStatus } from './ui';
 const DeliveryMap = dynamic(() => import('./delivery-map'), { ssr: false });
 type Page =
   'overview' | 'routes' | 'import' | 'drivers' | 'vehicles' | 'settings';
@@ -67,7 +68,7 @@ async function all<T>(table: string, order?: string): Promise<T[]> {
     if (order) query = query.order(order, { ascending: true });
     query = query.order('id');
     const { data, error } = await query;
-    if (error) throw error;
+    if (error) throw new Error('Não foi possível carregar os dados da operação.');
     result.push(...(data as T[]));
     if (data.length < 1000) break;
   }
@@ -101,6 +102,16 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   const [dirty, setDirty] = useState(false);
   const [discardRevision, setDiscardRevision] = useState(0);
   const currentAuthId = useRef<string | null>(null);
+  const clearOperation = useCallback(() => {
+    setProfile(null);
+    setRoutes([]);
+    setDeliveries([]);
+    setDrivers([]);
+    setVehicles([]);
+    setRouteId(null);
+    setModal(null);
+    setDirty(false);
+  }, []);
   function discardAllowed() {
     if (!dirty) return true;
     if (
@@ -168,7 +179,11 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
         .select('*')
         .eq('id', authUser.id)
         .single();
-      if (error) throw error;
+      if (error) {
+        if (error.code === 'PGRST301' || error.code === 'PGRST303')
+          throw new Error('Sessão inválida ou expirada. Entre novamente.');
+        throw new Error('Não foi possível carregar seu perfil.');
+      }
       if (!p.active)
         throw new Error(
           'Seu acesso foi desativado. Entre em contato com o gestor.',
@@ -191,26 +206,25 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           : (r.find((x) => x.state === 'in_progress')?.id ?? r[0]?.id ?? null),
       );
     } catch (e) {
-      if (currentAuthId.current === authUser.id)
+      if (currentAuthId.current === authUser.id) {
+        clearOperation();
         setLoadError((e as Error).message);
+      }
     } finally {
       if (currentAuthId.current === authUser.id) setLoading(false);
     }
-  }, [authUser]);
+  }, [authUser, clearOperation]);
   useEffect(() => {
+    clearOperation();
     if (authUser) {
       setPage(demo && authUser.id === DEMO_MANAGER ? 'overview' : 'routes');
       setLoading(true);
       void refresh();
     } else {
-      setProfile(null);
-      setRoutes([]);
-      setDeliveries([]);
-      setDrivers([]);
-      setVehicles([]);
+      setLoadError('');
       setLoading(false);
     }
-  }, [authUser, refresh, demo]);
+  }, [authUser, refresh, demo, clearOperation]);
   const selected = routes.find((r) => r.id === routeId);
   const routeDeliveries = useMemo(
     () =>
@@ -278,7 +292,9 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               .toUpperCase()
               .replace(/[^A-Z0-9]/g, ''),
           });
-        if (error) throw error;
+        if (error) throw new Error(error.code === '23505'
+          ? 'Esta placa já está cadastrada.'
+          : 'Não foi possível cadastrar o veículo. Confira os dados.');
       }
       if (modal === 'driver' && demo)
         demoStore().createDriver(String(form.get('name')));
@@ -286,11 +302,12 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
         const {
           data: { session },
         } = await db().auth.getSession();
+        if (!session) throw new Error('Sessão expirada. Entre novamente.');
         const response = await fetch('/api/drivers', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${session?.access_token}`,
+            Authorization: `Bearer ${session.access_token}`,
           },
           body: JSON.stringify({
             name: form.get('name'),
@@ -298,8 +315,10 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             password: form.get('password'),
           }),
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error);
+        if (!response.ok) {
+          const data = await response.json().catch(() => null);
+          throw new Error(data?.error ?? 'Não foi possível cadastrar o motorista.');
+        }
       }
       setModal(null);
       await refresh();
@@ -322,16 +341,19 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       const {
         data: { session },
       } = await db().auth.getSession();
+      if (!session) throw new Error('Sessão expirada. Entre novamente.');
       const res = await fetch('/api/drivers', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${session?.access_token}`,
+          Authorization: `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({ id: driver.id, active: !driver.active }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error ?? 'Não foi possível atualizar o acesso.');
+      }
       await refresh();
       notify('Acesso atualizado.');
     } catch (e) {
@@ -352,6 +374,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
         { header: 'Data da rota', key: 'date', width: 16 },
         { header: 'Motorista', key: 'driver', width: 25 },
         { header: 'Ordem', key: 'position', width: 10 },
+        { header: 'Referência da entrega', key: 'delivery_reference', width: 24 },
         { header: 'Pedido', key: 'order_number', width: 18 },
         { header: 'Nota fiscal', key: 'invoice_number', width: 18 },
         { header: 'Série', key: 'invoice_series', width: 10 },
@@ -370,7 +393,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       ];
       visibleDeliveries.forEach((d) => {
         const r = routes.find((r) => r.id === d.route_id)!;
-        sheet.addRow({
+        sheet.addRow(spreadsheetValues({
           ...d,
           route: r.name,
           date: r.planned_date,
@@ -379,13 +402,13 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           updated_at: new Date(d.updated_at).toLocaleString('pt-BR', {
             timeZone: 'America/Sao_Paulo',
           }),
-        });
+        }));
       });
       sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
       sheet.getRow(1).fill = {
         type: 'pattern',
         pattern: 'solid',
-        fgColor: { argb: 'FF123E3B' },
+        fgColor: { argb: 'FF532032' },
       };
       sheet.views = [{ state: 'frozen', ySplit: 1 }];
       sheet.autoFilter = {
@@ -406,8 +429,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       notify('Relatório Excel exportado.');
-    } catch (e) {
-      notify((e as Error).message, true);
+    } catch {
+      notify('Não foi possível exportar o relatório.', true);
     } finally {
       setBusy(false);
     }
@@ -928,9 +951,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                               </small>
                             </td>
                             <td>
-                              <span className={'status-pill ' + d.status}>
-                                {statusLabel[d.status]}
-                              </span>
+                              <DeliveryStatus status={d.status} />
                             </td>
                             <td>{d.scheduled_date || '—'}</td>
                           </tr>
@@ -1456,7 +1477,7 @@ function PasswordForm({
       const { error } = await db().auth.updateUser({
         password: String(form.get('password')),
       });
-      if (error) throw error;
+      if (error) throw new Error('Não foi possível trocar a senha. Confira a sessão e a política de senha.');
       element.reset();
       notify('Senha atualizada.');
     } catch (e) {
