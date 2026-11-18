@@ -1,5 +1,7 @@
 # Publicar a demonstração na Vercel sem instalar programas
 
+Para habilitar o ambiente real futuramente, use o [roteiro de segurança](SEGURANCA.md) e configure as variáveis do Supabase apenas no ambiente autorizado.
+
 O projeto já está no repositório privado exclusivo:
 https://github.com/petrafelipe28-ux/rota-livre-entregas
 
@@ -74,7 +76,7 @@ Não troque o autor dos commits existentes, não compartilhe credenciais e não 
 
 1. A demonstração abre como a gestora Marina, com indicadores e rotas fictícias.
 2. Em **Testar como**, selecione a motorista Ana.
-3. Abra **Centro · manhã**, toque no marcador de uma entrega e use **Colocar como próxima**; depois **Salvar sequência**.
+3. Abra **ROTA 1**, confira os pedidos e selecione **Mostrar mapa**. Toque no marcador de uma entrega, use **Colocar como próxima** e salve a sequência.
 4. Use os botões subir/descer ou **Escolher sequência**. Recarregue para confirmar o salvamento neste navegador.
 5. Alterne para a gestora e confira os dados. A sincronização da demonstração é local, sem banco e sem sincronização entre dispositivos.
 6. Em **Importar entregas**, use apenas planilhas/XMLs fictícios. Leitura/prévia são implementadas; a confirmação da demonstração grava somente no navegador.

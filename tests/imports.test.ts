@@ -8,6 +8,7 @@ import {
   importFields,
 } from '../src/lib/imports';
 import { Workbook } from 'exceljs';
+import { spreadsheetValues } from '../src/lib/spreadsheet-values';
 const raw = {
   Pedido: '123',
   Cliente: 'Mercado A',
@@ -92,6 +93,49 @@ test('prévia identifica duplicidades no lote e no banco', () => {
     /duplicidade/,
   );
 });
+test('entregas distintas podem compartilhar pedido e nota com referências próprias', () => {
+  const rows = [
+    { ...raw, 'Referência da entrega': 'Exp-001' },
+    { ...raw, 'Referência da entrega': 'Exp-002' },
+    { ...raw, 'Referência da entrega': 'exp-001' },
+  ];
+  const result = previewRows(rows, suggestMapping(Object.keys(rows[0])));
+  assert.equal(result[0].errors.length, 0);
+  assert.equal(result[1].errors.length, 0);
+  assert.match(result[2].errors.join(' '), /duplicidade/);
+});
+test('CSV rejeita cabeçalho repetido e limites de linhas e colunas', async () => {
+  await assert.rejects(
+    parseFile(new File(['Pedido,Pedido\n1,2'], 'repetido.csv')),
+    /repetidos/,
+  );
+  const columns = Array.from({ length: 61 }, (_, i) => 'Coluna' + i);
+  await assert.rejects(
+    parseFile(new File([columns.join(',') + '\n' + columns.join(',')], 'largura.csv')),
+    /Cabeçalhos/,
+  );
+  const csv = (n: number) => new File([
+    'Pedido,Cliente\n' + Array.from({ length: n }, (_, i) => `${i},Cliente`).join('\n'),
+  ], 'entregas.csv');
+  assert.equal((await parseFile(csv(1000))).length, 1000);
+  await assert.rejects(parseFile(csv(1001)), /1\.000/);
+});
+test('XLSX rejeita um arquivo truncado antes da leitura', async () => {
+  const book = new Workbook();
+  book.addWorksheet('Entregas').addRow(['Pedido']);
+  const contents = await book.xlsx.writeBuffer();
+  await assert.rejects(parseFile(new File([contents.slice(0, 90)], 'truncado.xlsx')), /Estrutura XLSX inválida/);
+});
+test('exportação XLSX mantém texto e descarta estruturas de fórmula', async () => {
+  const book = new Workbook();
+  const sheet = book.addWorksheet('Entregas');
+  sheet.columns = [{ key: 'client' }, { key: 'notes' }];
+  sheet.addRow(spreadsheetValues({ client: '=1+2', notes: { formula: '1+2', result: 3 } }));
+  const exported = new Workbook();
+  await exported.xlsx.load(await book.xlsx.writeBuffer());
+  assert.equal(exported.worksheets[0].getCell('A1').value, '=1+2');
+  assert.equal(exported.worksheets[0].getCell('B1').value, null);
+});
 test('endereços, datas, números, chave e coordenadas inválidos são bloqueados', () => {
   const source = {
     ...raw,
@@ -112,6 +156,47 @@ test('dados fiscais e volumes ausentes não são inventados', () => {
   const row = parseNfe(xml.replace(/<transp>.*?<\/transp>/, ''));
   assert.equal(row.weight, '');
   assert.equal(row.volumes, '');
+  assert.equal(row.invoice_amount, '');
+  assert.equal(row.order_amount, '');
+});
+test('CSV e Excel mapeiam bairro e valores distintos em reais', async () => {
+  const source = { ...raw, Bairro: 'Centro', 'Valor da NF': 'R$ 1.250,90', 'Valor do pedido': '1275,50' };
+  const headers = Object.keys(source);
+  const csv = new File([[headers.join(';'), Object.values(source).join(';')].join('\n')], 'valores.csv');
+  const workbook = new Workbook();
+  const sheet = workbook.addWorksheet('Entregas');
+  sheet.addRow(headers);
+  sheet.addRow([...Object.values(source).slice(0, -2), 1250.90, 1275.50]);
+  const excel = new File([await workbook.xlsx.writeBuffer()], 'valores.xlsx');
+  for (const file of [csv, excel]) {
+    const data = await parseFile(file);
+    const [preview] = previewRows(data, suggestMapping(Object.keys(data[0])));
+    assert.deepEqual(preview.errors, []);
+    assert.equal(preview.row.district, 'Centro');
+    assert.equal(preview.row.invoice_amount, 1250.90);
+    assert.equal(preview.row.order_amount, 1275.50);
+  }
+});
+test('valores vazios, zero e valores inválidos são distinguidos na prévia', () => {
+  const source = { ...raw, 'Valor da NF': '', 'Valor do pedido': '0,00' };
+  const mapping = suggestMapping(Object.keys(source));
+  const [valid] = previewRows([source], mapping);
+  assert.deepEqual(valid.errors, []);
+  assert.equal(valid.row.invoice_amount, null);
+  assert.equal(valid.row.order_amount, 0);
+  const [invalid] = previewRows([{ ...source, 'Valor da NF': '-1', 'Valor do pedido': '12,345' }], mapping);
+  assert.match(invalid.errors[0], /Valor da NF inválido/);
+  assert.match(invalid.errors[1], /Valor do pedido inválido/);
+});
+test('NF-e lê somente o total fiscal explícito e o bairro do endereço escolhido', () => {
+  const source = xml.replace('</infNFe>', '<total><ICMSTot><vProd>1000.00</vProd><vNF>1250.90</vNF></ICMSTot></total></infNFe>')
+    .replace('</entrega>', '<xBairro>Vila Aurora</xBairro></entrega>');
+  const row = parseNfe(source);
+  const [preview] = previewRows([row], suggestMapping(Object.keys(row)));
+  assert.equal(preview.row.invoice_amount, 1250.90);
+  assert.equal(preview.row.order_amount, null);
+  assert.equal(preview.row.district, 'Vila Aurora');
+  assert.throws(() => parseNfe(source.replace('1250.90', '1250.900')), /Valor total da NF-e inválido/);
 });
 test('limites e formatos proibidos', async () => {
   await assert.rejects(
@@ -130,5 +215,5 @@ test('limites e formatos proibidos', async () => {
       ),
     /1.000/,
   );
-  assert.equal(Object.keys(importFields).length, 17);
+  assert.equal(Object.keys(importFields).length, 21);
 });

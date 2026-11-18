@@ -4,19 +4,51 @@ import {
   LoaderCircle,
   Route as RouteIcon,
   ArrowUpRight,
+  CheckCircle2,
+  CircleAlert,
+  Clock3,
+  CalendarClock,
+  Truck,
 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-export function Logo({ light = false }: { light?: boolean }) {
+import Image from 'next/image';
+import { statusLabel, type Status } from '@/lib/types';
+
+export function Logo({ light = false, full = false }: { light?: boolean; full?: boolean }) {
   return (
-    <div className={'logo ' + (light ? 'light' : '')}>
-      <span className="logo-symbol">
-        <RouteIcon size={25} />
+    <div className={`logo${light ? ' light' : ''}${full ? ' logo-full' : ''}`}>
+      <span className={full ? 'logo-wordmark' : 'logo-symbol'}>
+        <Image
+          src={full ? '/grupo-petra.png' : '/grupo-petra-simbolo.png'}
+          alt={full ? 'Grupo Petra' : ''}
+          width={full ? 123 : 38}
+          height={32}
+          unoptimized
+        />
       </span>
       <span>
-        rota<span className="logo-thin">livre</span>
-        <small>GESTÃO DE ENTREGAS</small>
+        Rota Livre
+        {!full && <small>Grupo Petra</small>}
       </span>
     </div>
+  );
+}
+
+const statusIcons = {
+  pending: Clock3,
+  in_progress: Truck,
+  delivered: CheckCircle2,
+  failed: CircleAlert,
+  rescheduled: CalendarClock,
+};
+
+export function DeliveryStatus({ status }: { status: Status }) {
+  const Icon = statusIcons[status] ?? Clock3;
+  return (
+    <span className={`status-pill ${status}`}>
+      <Icon size={13} aria-hidden="true" />
+      {statusLabel[status] ?? 'Status indisponível'}
+    </span>
   );
 }
 export function Modal({

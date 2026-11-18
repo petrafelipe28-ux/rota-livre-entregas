@@ -20,6 +20,7 @@ import {
 } from '@/lib/imports';
 import { db, rpc } from '@/lib/supabase';
 import { isDemo } from '@/lib/demo';
+import { displayBrl } from '@/lib/delivery-display';
 import type { Route, Profile } from '@/lib/types';
 import { Field as FormField, Busy, Empty } from './ui';
 export default function ImportPanel({
@@ -51,6 +52,8 @@ export default function ImportPanel({
     try {
       if (files.length > 100)
         throw new Error('No máximo 100 arquivos por lote.');
+      if (Array.from(files).reduce((total, file) => total + file.size, 0) > 25 * 1024 * 1024)
+        throw new Error('O lote pode ter no máximo 25 MB.');
       if (
         files.length > 1 &&
         Array.from(files).some((f) => !f.name.toLowerCase().endsWith('.xml'))
@@ -83,6 +86,7 @@ export default function ImportPanel({
       if (!selectedRoute) throw new Error('Selecione a rota de destino.');
       // Busca só identificadores fiscais necessários à conferência de duplicidade.
       const existing: {
+        delivery_reference?: string;
         order_number: string;
         invoice_number: string;
         invoice_series: string;
@@ -92,9 +96,10 @@ export default function ImportPanel({
       for (let start = 0; ; start += 1000) {
         const result = await db()
           .from('deliveries')
-          .select('order_number,invoice_number,invoice_series,customer,nfe_key')
+          .select('order_number,invoice_number,invoice_series,customer,nfe_key,delivery_reference')
+          .order('id')
           .range(start, start + 999);
-        if (result.error) throw result.error;
+        if (result.error) throw new Error('Não foi possível consultar as entregas já importadas.');
         existing.push(...result.data);
         if (result.data.length < 1000) break;
       }
@@ -151,7 +156,7 @@ export default function ImportPanel({
   }
   function template() {
     const csv =
-      'Pedido;Nota fiscal;Série;Chave NF-e;Cliente;Endereço completo;CEP;Cidade;UF;Volumes;Peso;Telefone;Motorista;Rota;Data prevista;Latitude;Longitude\r\n';
+      'Referência da entrega;Pedido;Nota fiscal;Série;Valor da NF;Valor do pedido;Chave NF-e;Cliente;Endereço completo;Bairro;CEP;Cidade;UF;Volumes;Peso;Telefone;Motorista;Rota;Data prevista;Latitude;Longitude\r\n';
     const a = document.createElement('a');
     a.href = URL.createObjectURL(
       new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }),
@@ -270,8 +275,32 @@ export default function ImportPanel({
               Para várias rotas ou motoristas, separe os arquivos por destino.
               Os campos de atribuição serão conferidos.
             </p>
+            <p className="muted">
+              Se um pedido ou uma nota for dividido em várias entregas, informe
+              a referência única de cada entrega. Use a mesma referência ao
+              reenviar uma entrega.
+            </p>
+            {fileNames.every((name) => name.toLowerCase().endsWith('.xml')) && (
+              <details>
+                <summary>Informar referências para entregas em XML</summary>
+                {fileNames.map((name, index) => (
+                  <FormField key={index} label={`Referência · ${name}`}>
+                    <input
+                      value={raw[index].delivery_reference ?? ''}
+                      maxLength={100}
+                      onChange={(event) => {
+                        const reference = event.target.value;
+                        setRaw((rows) => rows.map((row, i) => i === index
+                          ? { ...row, delivery_reference: reference }
+                          : row));
+                      }}
+                    />
+                  </FormField>
+                ))}
+              </details>
+            )}
             <div className="mapping-grid">
-              {Object.entries(importFields).map(([key, label]) => (
+                  {Object.entries(importFields).map(([key, label]) => (
                 <FormField key={key} label={label}>
                   <select
                     value={mapping[key as Field] ?? ''}
@@ -348,11 +377,14 @@ export default function ImportPanel({
                           Pedido {p.row.order_number || '—'} · NF{' '}
                           {p.row.invoice_number || '—'}
                         </small>
+                        {p.row.delivery_reference && <small>{p.row.delivery_reference}</small>}
+                        <small>Valor da NF · {displayBrl(p.row.invoice_amount)}</small>
+                        <small>Valor do pedido · {displayBrl(p.row.order_amount)}</small>
                       </td>
                       <td>
                         {p.row.address}
                         <small>
-                          {p.row.city} / {p.row.state} · {p.row.postal_code}
+                          {p.row.district && `${p.row.district} · `}{p.row.city}/{p.row.state} · {p.row.postal_code}
                         </small>
                       </td>
                       <td>

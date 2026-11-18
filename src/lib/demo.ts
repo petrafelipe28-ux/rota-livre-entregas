@@ -1,6 +1,7 @@
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
 import type { Delivery, Event, Profile, Route, Vehicle, Status } from './types';
 import { duplicateKeys, type ImportRow } from './imports';
+import { samePlanningDay } from './driver-routes';
 
 // Exclusivo de /demo. Não cria conexão HTTP, sessão Supabase ou usuários reais.
 export const DEMO_KEY = 'rota-livre:demo:v1';
@@ -115,12 +116,15 @@ export function seedDemo(): DemoState {
         position: index + 1,
         customer: customer + ' · fictício',
         address,
+        district: routeIndex === 1 ? 'Jardim das Flores' : index % 2 ? 'Vila Aurora' : 'Centro',
         postal_code: '00000000',
         city: 'Cidade Demonstração',
         state: 'SP',
         order_number: `DEMO-${routeIndex + 1}-${index + 1}`,
         invoice_number: `DEMO-${routeIndex + 1}0${index + 1}`,
         invoice_series: 'DEMO',
+        invoice_amount: [1250.90, 480, 0, null, 230.50, 345.25][index],
+        order_amount: [1299, null, 0, null, 250.50, 360][index],
         nfe_key: '',
         volumes: [3, 2, 5, 1, 4, 2][index],
         weight: [12.5, 4, 16, 2.5, 8, 6][index],
@@ -331,16 +335,35 @@ export class DemoStore {
     }
     const delivery = this.state.deliveries.find((d) => d.id === a.p_delivery);
     const route = this.state.routes.find(
-      (r) => r.id === (a.p_route ?? delivery?.route_id),
+      (r) => r.id === (a.p_route ?? a.p_source ?? delivery?.route_id),
     );
     if (!route || !this.allowed(route))
       throw new Error('Rota indisponível para este perfil demonstrativo.');
-    if (a.p_version !== route.version)
+    if ((a.p_version ?? a.p_source_version) !== route.version)
       throw new Error('Rota alterada. Recarregue antes de continuar.');
     const stops = this.state.deliveries
       .filter((d) => d.route_id === route.id)
       .sort((a, b) => a.position - b.position);
-    if (name === 'reorder_deliveries') {
+    if (name === 'move_planned_delivery') {
+      this.manager();
+      const target = this.state.routes.find((r) => r.id === a.p_target);
+      if (!target || !samePlanningDay(route, target))
+        throw new Error('Escolha rotas planejadas do mesmo motorista e da mesma data.');
+      if (target.version !== a.p_target_version)
+        throw new Error('Rota alterada. Recarregue antes de continuar.');
+      if (!delivery || delivery.route_id !== route.id || delivery.status !== 'pending')
+        throw new Error('Escolha uma entrega pendente da rota.');
+      const destinationPosition = this.state.deliveries.reduce(
+        (last, item) => item.route_id === target.id ? Math.max(last, item.position) : last, 0,
+      ) + 1;
+      stops.filter((item) => item.position > delivery.position).forEach((item) => item.position--);
+      delivery.route_id = target.id;
+      delivery.position = destinationPosition;
+      delivery.updated_at = new Date().toISOString();
+      target.version++;
+      this.event(route.id, 'delivery_moved_out', {}, delivery.id);
+      this.event(target.id, 'delivery_moved_in', {}, delivery.id);
+    } else if (name === 'reorder_deliveries') {
       if (route.state === 'completed') throw new Error('Rota já concluída.');
       const ids = a.p_ids as string[];
       if (
@@ -430,6 +453,8 @@ export class DemoStore {
     } else if (name === 'verify_address') {
       this.manager();
       if (!delivery) throw new Error('Entrega inexistente.');
+      if (route.state === 'completed' || delivery.status === 'delivered')
+        throw new Error('Entrega concluída é imutável.');
       if (
         !Number.isFinite(a.p_lat) ||
         !Number.isFinite(a.p_lng) ||
@@ -439,6 +464,7 @@ export class DemoStore {
         throw new Error('Coordenadas inválidas.');
       Object.assign(delivery, {
         address: String(a.p_address),
+        district: typeof a.p_district === 'string' ? a.p_district.trim() || null : delivery.district,
         city: String(a.p_city),
         state: String(a.p_state),
         postal_code: String(a.p_postal_code),

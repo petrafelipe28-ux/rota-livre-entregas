@@ -95,18 +95,18 @@ export default function DemoFeatures() {
         <li>Abra a demonstração como gestora e navegue pelo painel.</li>
         <li>No seletor “Testar como”, escolha a motorista Ana.</li>
         <li>
-          Abra “Centro · manhã”. Toque em um marcador, depois em “Colocar como
-          próxima”.
+          Abra “ROTA 1” e confira todos os pedidos. Selecione “Mostrar mapa”,
+          toque em um marcador e use “Colocar como próxima”.
         </li>
         <li>Use “Escolher sequência” ou os botões de subir/descer e salve.</li>
         <li>Recarregue: a ordem deve permanecer neste navegador.</li>
         <li>
-          Inicie a rota, atualize o status e veja o histórico. Alterne de volta
+          Selecione “Iniciar ROTA 1” e confirme. Atualize o status e veja o histórico. Alterne de volta
           para a gestora para acompanhar os indicadores.
         </li>
         <li>
-          Use “Só lista” para testar sem o mapa. “Reiniciar demo” restaura o
-          cenário inicial.
+          Use “Lista de todas as rotas” para expandir e consultar os grupos.
+          “Reiniciar demo” restaura o cenário inicial.
         </li>
       </ol>
       <p>
