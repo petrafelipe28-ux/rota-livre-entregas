@@ -215,5 +215,5 @@ test('limites e formatos proibidos', async () => {
       ),
     /1.000/,
   );
-  assert.equal(Object.keys(importFields).length, 21);
+  assert.equal(Object.keys(importFields).length, 22);
 });

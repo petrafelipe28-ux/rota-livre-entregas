@@ -2,11 +2,11 @@
 
 ## Suíte da revisão de segurança
 
-O workflow em `.github/workflows/checks.yml` executa `npm run typecheck`, `npm test`, `npm run build` e `npm audit`. A suíte cobre as quatro migrations em PGlite, inclusive as permissões padrão que o Supabase pode conceder. Também verifica a cota por gestor, a privacidade do bucket, a API com Supabase simulado, a CSP da demonstração e arquivos inválidos. Os testes das rotas do motorista cobrem numeração, isolamento, valores importados, recomendações por proximidade e transferências manuais sob controle de versão. O [roteiro de segurança](SEGURANCA.md) detalha os testes hospedados antes de utilizar dados reais.
+O workflow em `.github/workflows/checks.yml` executa `npm run typecheck`, `npm test`, `npm run build` e `npm audit`. A suíte executa as migrations em PGlite, inclusive as permissões padrão que o Supabase pode conceder. Também verifica a cota por gestor, a privacidade do bucket, a API com Supabase simulado, a CSP da demonstração e arquivos inválidos. Os testes das rotas do motorista cobrem numeração, isolamento, valores importados, recomendações por proximidade e transferências manuais sob controle de versão. A suíte de distribuição cobre coberturas ambíguas, endereço conferido, reimportação, auditoria, aprovação e proteção contra gravação parcial. O [roteiro de segurança](SEGURANCA.md) detalha os testes hospedados antes de utilizar dados reais.
 
 ## Executado nesta entrega
 
-`npm test`: 30 testes aprovados em Node.js 24. Banco PostgreSQL real embarcado via PGlite, com as migrations do projeto e papéis/RLS de teste. Os demais testes leem arquivos CSV e XLSX reais gerados no teste, e XML NF-e sintético. Os dados fictícios são exclusivos dos testes e não são carregados no produto.
+`npm test` usa Node.js 24 e PostgreSQL embarcado via PGlite, com as migrations do projeto e papéis/RLS de teste. Os demais testes leem arquivos CSV e XLSX reais gerados no teste, e XML NF-e sintético. Os dados fictícios são exclusivos dos testes e não são carregados no produto.
 
 | Verificação | Evidência automatizada |
 |---|---|

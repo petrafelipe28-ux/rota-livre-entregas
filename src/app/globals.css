@@ -3620,6 +3620,70 @@ td .text-error {
 .driver-start p {
   color: var(--route-text);
 }
+.delivery-tools-nav {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 20px;
+}
+.delivery-tools-nav [aria-pressed='true'] {
+  color: white;
+  background: var(--burgundy);
+  border-color: var(--burgundy);
+}
+.delivery-tool-panel {
+  padding: clamp(16px, 3vw, 28px);
+  min-width: 0;
+}
+.delivery-tool-panel summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--burgundy);
+  padding-block: 10px;
+}
+.distribution-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+.distribution-metrics > div {
+  padding: 12px;
+  background: var(--cream-surface);
+  color: var(--route-text);
+  border-radius: 9px;
+}
+.distribution-metrics b {
+  display: block;
+  color: var(--burgundy);
+  font-size: 16px;
+}
+.distribution-groups details,
+.distribution-history {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px 12px;
+  margin: 12px 0;
+}
+.distribution-group-totals,
+.distribution-history li {
+  padding: 8px 0;
+  color: var(--route-text);
+}
+.distribution-group-totals > div + div {
+  margin-block-start: 8px;
+}
+.distribution-source dt {
+  font-weight: 650;
+}
+.distribution-source dd {
+  overflow-wrap: anywhere;
+  margin-bottom: 8px;
+}
+.distribution-source {
+  max-height: 220px;
+  overflow: auto;
+}
 .driver-start .btn,
 .driver-route-detail .stop-actions .icon-btn {
   min-height: 44px;

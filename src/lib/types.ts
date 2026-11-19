@@ -15,6 +15,7 @@ export type Route = {
   version: number;
 };
 export type Delivery = {
+  coverage_region?: string | null;
   id: string;
   route_id: string;
   position: number;
@@ -74,4 +75,5 @@ export const eventLabel: Record<string, string> = {
   address_verified: 'Endereço conferido',
   delivery_moved_out: 'Entrega transferida para outra rota',
   delivery_moved_in: 'Entrega recebida de outra rota',
+  distribution_approved: 'Distribuição aprovada pelo gestor',
 };

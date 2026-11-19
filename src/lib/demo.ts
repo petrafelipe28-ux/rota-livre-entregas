@@ -495,7 +495,7 @@ export class DemoStore {
             this.state.deliveries.filter((d) => d.route_id === route.id)
               .length + 1,
           status: 'pending',
-          notes: '',
+          notes: row.notes ?? '',
           address_verified: false,
           updated_at: new Date().toISOString(),
         });

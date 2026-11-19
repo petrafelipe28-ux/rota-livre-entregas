@@ -30,6 +30,8 @@ Para registros sem referência, a prévia e o banco usam chave NF-e, pedido por 
    2. `202611160002_storage.sql` cria o bucket privado e a política inicial de leitura.
    3. `202611160003_security.sql` reforça permissões, Storage, administração de motoristas, validação e duplicidade.
    4. `202611180004_driver_routes.sql` acrescenta bairro e valores opcionais e autoriza transferências manuais entre rotas planejadas sob controle de versão.
+   5. `202611180005_distribution.sql` guarda as coberturas, os lotes e o histórico para gestores, com aprovação transacional e rotas planejadas que aguardam liberação.
+   6. `202611180006_route_proximity.sql` permite ao servidor registrar comparações entre rotas e confirma as versões antes de gravar a atribuição.
 
 4. **Crie o primeiro gestor.** Em Authentication → Users, adicione um usuário com e-mail confirmado. Copie o UUID da conta criada. No SQL Editor, atualize somente esse UUID de `public.profiles` para `role = 'manager'` e confira que exatamente um perfil foi alterado. O exemplo SQL está no README. Cadastre motoristas fictícios pelo painel do gestor.
 5. **Configure o ambiente autorizado.** Use `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY` para a URL e a chave pública do projeto. Use `SUPABASE_SERVICE_ROLE_KEY` como segredo de servidor para criar contas de motoristas. Guarde os valores no painel de Environment Variables da Vercel ou no `.env.local` para teste local. Use credenciais do ambiente de homologação em Preview e limite as de produção ao ambiente Production autorizado. A demonstração pública pode rodar sem essas variáveis. Um novo build incorpora mudanças nos valores públicos.

@@ -1,0 +1,273 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+
+test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomicidade', async (t) => {
+  const pg = new PGlite();
+  try {
+    await pg.exec(`
+      create role anon; create role authenticated; create role service_role bypassrls;
+      create schema auth; create schema storage;
+      alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+      alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+      create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}');
+      create function auth.uid() returns uuid language sql stable as $$
+        select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
+      $$;
+      grant usage on schema public,auth,storage to authenticated,anon;
+      create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+      create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text);
+      alter table storage.objects enable row level security;
+    `);
+    const folder = new URL('../supabase/migrations/', import.meta.url);
+    for (const name of (await readdir(folder)).filter((file) => file.endsWith('.sql')).sort())
+      await pg.exec(await readFile(new URL(name, folder), 'utf8'));
+    const manager = randomUUID(), driver = randomUUID(), other = randomUUID(), retired = randomUUID();
+    for (const id of [manager, driver, other, retired])
+      await pg.query('insert into auth.users(id,email) values($1,$2)', [id, `${id}@test.invalid`]);
+    await pg.query("update profiles set role='manager' where id=$1", [manager]);
+    await pg.query('update profiles set active=false where id=$1', [retired]);
+    async function as(actor: string, sql: string, params: unknown[] = []) {
+      await pg.exec('set role authenticated');
+      try {
+        await pg.query("select set_config('request.jwt.claim.sub',$1,false)", [actor]);
+        return (await pg.query<Record<string, unknown>>(sql, params)).rows;
+      } finally {
+        await pg.exec('reset role');
+      }
+    }
+    async function rpc(actor: string, name: string, ...params: unknown[]) {
+      return (await as(actor, `select public.${name}(${params.map((_, i) => '$' + (i + 1)).join(',')}) as result`, params))[0].result as string;
+    }
+    const rule = (assignee: string, first: string, last: string, name = 'Centro') => ({
+      driver_id: assignee, name, city: 'São Paulo', state: 'SP', district: null,
+      first_cep: first, last_cep: last, valid_from: '2026-11-01', valid_until: '2026-11-30', active: true,
+    });
+    const data = (reference: string, patch = {}) => ({
+      row: {
+        delivery_reference: reference, order_number: reference, customer: 'Destino fictício',
+        district: 'Centro', address: 'Rua de Teste, 10', city: 'São Paulo', state: 'SP', postal_code: '01001000',
+        invoice_amount: 1250.90, order_amount: 1299, notes: 'Observação de teste',
+        ...patch,
+      },
+      source: { fields: { 'Coluna adicional': 'Preservada', CEP: '01001-000' }, xml: '<NFe/>' },
+    });
+    const date = '2026-11-18';
+    const prepare = async (rows: ReturnType<typeof data>[]) => rpc(manager, 'prepare_distribution', date, JSON.stringify(rows));
+    const items = (batch: string) => as(manager, 'select * from public.distribution_items where batch_id=$1 order by line', [batch]);
+    const decision = (item: Record<string, unknown>) => item.decision as { reason: string; driver_id?: string; rule?: { id: string } };
+
+    for (const cep of ['01001000','02002000','03003000','04004000']) {
+      await pg.query(`insert into private.distribution_addresses(cep,state,city,address,district,lat,lng)
+        values($1,'SP','são paulo','rua de teste, 10','centro',-23.55,-46.63)`, [cep]);
+    }
+    const main = rule(driver, '01000000','01999999');
+    const mainRule = await rpc(manager, 'save_delivery_coverage', null, null, JSON.stringify(main));
+    await rpc(manager, 'save_delivery_coverage', null, null, JSON.stringify(rule(retired, '03000000','03999999','Leste')));
+
+    await t.test('CEP conhecido, ausente, inválido, cidade/UF divergentes e motorista inativo', async () => {
+      const rows = [
+        data('valid'), data('uncatalogued', { postal_code: '02002000' }),
+        data('invalid', { postal_code: '01A01-000' }), data('wrong-city', { city: 'Santos' }),
+        data('wrong-state', { state: 'RJ' }), data('inactive', { postal_code: '03003000' }),
+        data('unproven', { address: 'Rua sem correspondência, 150', lat: -23.5, lng: -46 }),
+        data('wrong-district', { district: 'Outro bairro' }),
+        data('out-of-date', { scheduled_date: '2026-12-01' }),
+      ];
+      const batch = await prepare(rows);
+      const records = await items(batch);
+      assert.deepEqual(records.map((item) => decision(item).reason), [
+        'automatic', 'no_coverage', 'invalid_cep', 'unverified_address', 'unverified_address',
+        'inactive_driver', 'unverified_address', 'address_conflict', 'no_coverage',
+      ]);
+      assert.equal(decision(records[0]).driver_id, driver);
+      assert.equal(decision(records[0]).rule?.id, mainRule);
+      assert.deepEqual(records[0].source, rows[0].source);
+      await assert.rejects(prepare(rows.toReversed()), /já foi enviado/);
+      await assert.rejects(rpc(manager, 'approve_distribution', batch, 1), /pendências/i);
+      assert.equal((await as(manager, 'select id from public.routes')).length, 0);
+      assert.equal((await as(driver, 'select id from public.distribution_batches')).length, 0);
+      assert.equal((await as(driver, 'select id from public.distribution_items')).length, 0);
+      assert.equal((await as(driver, 'select id from public.delivery_coverages')).length, 0);
+      await assert.rejects(rpc(driver, 'approve_distribution', batch, 1), /gestor/);
+      await assert.rejects(rpc(driver, 'prepare_distribution', date, JSON.stringify(rows)), /gestor/);
+      await assert.rejects(rpc(driver, 'save_delivery_coverage', null, null, JSON.stringify(main)), /gestor/);
+    });
+    await t.test('conflito novo invalida uma sugestão e exige revisão humana, mesmo com dois motoristas ativos', async () => {
+      const batch = await prepare([data('conflict')]);
+      assert.equal(decision((await items(batch))[0]).reason, 'automatic');
+      const competing = rule(other, '01001000','01002000','Concorrente');
+      const competingId = await rpc(manager, 'save_delivery_coverage', null, null, JSON.stringify(competing));
+      await assert.rejects(rpc(manager, 'approve_distribution', batch, 1), /Recalcule/);
+      await rpc(manager, 'recalculate_distribution', batch, 1);
+      const [row] = await items(batch);
+      assert.equal(decision(row).reason, 'ambiguous');
+      assert.equal(decision(row).driver_id, undefined);
+      await assert.rejects(rpc(manager, 'approve_distribution', batch, 1), /Lote alterado/);
+      await assert.rejects(rpc(manager, 'approve_distribution', batch, 2), /pendências/i);
+      await rpc(manager, 'save_delivery_coverage', competingId, 1, JSON.stringify({ ...competing, active: false }));
+      await assert.rejects(rpc(manager, 'save_delivery_coverage', competingId, 1, JSON.stringify(competing)), /Cobertura alterada/);
+    });
+    await t.test('gestor corrige CEP e registra escolha, motorista anterior e aprovação', async () => {
+      const batch = await prepare([data('manual')]);
+      const [row] = await items(batch);
+      const address = { ...data('manual').row, postal_code: '01001000' };
+      const review = [batch, 1, row.id, JSON.stringify(address), false, other, 'Atribuição revista por escala de atendimento.'];
+      await assert.rejects(rpc(manager, 'review_distribution_item', ...review.slice(0,-1), ''), /justificativa/);
+      await assert.rejects(rpc(driver, 'review_distribution_item', ...review), /gestor/);
+      await rpc(manager, 'review_distribution_item', ...review);
+      const audit = (await as(manager, "select actor_id,previous_driver_id,new_driver_id,reason from public.distribution_audit where item_id=$1", [row.id]))[0];
+      assert.deepEqual(audit, { actor_id: manager, previous_driver_id: driver, new_driver_id: other, reason: review.at(-1) });
+      await assert.rejects(rpc(manager, 'approve_distribution', batch, 1), /Lote alterado/);
+      await rpc(manager, 'approve_distribution', batch, 2);
+      await assert.rejects(rpc(manager, 'approve_distribution', batch, 3), /já foi aprovado/);
+      const [route] = await as(manager, 'select * from public.routes where driver_id=$1', [other]);
+      assert.equal(route.released, false);
+      assert.deepEqual(await as(other, 'select id from public.deliveries where route_id=$1', [route.id]), []);
+      await rpc(manager, 'configure_route', route.id, route.version, other, null, true);
+      assert.deepEqual(await as(driver, 'select id from public.deliveries where route_id=$1', [route.id]), []);
+      const [saved] = await as(other, 'select postal_code,invoice_amount::float8,order_amount::float8,notes,address_verified from public.deliveries where route_id=$1', [route.id]);
+      assert.deepEqual(saved, { postal_code:'01001000', invoice_amount:1250.9, order_amount:1299, notes:'Observação de teste', address_verified:true });
+      assert.deepEqual(await as(other, 'select id from public.distribution_audit where batch_id=$1', [batch]), []);
+      assert.equal((await as(manager, "select actor_id from public.distribution_audit where batch_id=$1 and kind='approved'", [batch]))[0].actor_id, manager);
+    });
+    await t.test('novas importações apendam na rota reservada e falhas de duplicidade não criam rotas nem gravações parciais', async () => {
+      const first = await prepare([data('append1')]);
+      await rpc(manager, 'approve_distribution', first, 1);
+      const [route] = await as(manager, 'select * from public.routes where driver_id=$1', [driver]);
+      const second = await prepare([data('append2')]);
+      await rpc(manager, 'approve_distribution', second, 1);
+      const select = 'select delivery_reference,position from public.deliveries where route_id=$1 order by position';
+      assert.deepEqual(await as(manager, select, [route.id]), [
+        { delivery_reference:'append1',position:1 }, { delivery_reference:'append2',position:2 },
+      ]);
+      await assert.rejects(rpc(manager, 'configure_route', route.id, route.version, driver, null, true), /Rota alterada/);
+      const dup = await prepare([data('new-in-duplicate'), data('append1', { order_amount: 1 })]);
+      await assert.rejects(rpc(manager, 'approve_distribution', dup, 1), /duplicate key/);
+      assert.equal((await as(manager, select, [route.id])).length, 2);
+      assert.equal((await as(manager, 'select approved_at from public.distribution_batches where id=$1', [dup]))[0].approved_at, null);
+      await rpc(manager, 'configure_route', route.id, Number(route.version) + 1, driver, null, true);
+      await rpc(driver, 'start_route', route.id, Number(route.version) + 2);
+      const next = await prepare([data('append3')]);
+      await rpc(manager, 'approve_distribution', next, 1);
+      assert.equal((await as(manager, select, [route.id])).length, 2);
+      assert.equal((await as(manager, 'select id from public.routes where driver_id=$1', [driver])).length, 2);
+    });
+    await t.test('confirmação fundamentada corrige CEP e exige coordenadas verificadas em regras geográficas', async () => {
+      await rpc(manager, 'save_delivery_coverage', null, null, JSON.stringify({
+        ...rule(other, '04000000','04999999','Área conferida'),
+        min_lat:-23.56,max_lat:-23.54,min_lng:-46.64,max_lng:-46.62,
+      }));
+      const batch = await prepare([data('geo', { postal_code:'inválido', address:'Travessa Nova, 42' })]);
+      const [row] = await items(batch);
+      const address = { postal_code:'04004000',address:'Travessa Nova, 42',city:'São Paulo',state:'SP',district:'Centro' };
+      await rpc(manager, 'review_distribution_item', batch, 1, row.id, JSON.stringify(address), true, null, 'Endereço validado em cadastro interno.');
+      assert.equal(decision((await items(batch))[0]).reason, 'unverified_area');
+      await rpc(manager, 'review_distribution_item', batch, 2, row.id, JSON.stringify({ ...address, lat:-23.55,lng:-46.63 }), true, null, 'Coordenadas validadas em cadastro interno.');
+      assert.equal(decision((await items(batch))[0]).driver_id, other);
+      assert.equal((await items(batch))[0].source && (await items(batch))[0].id, row.id);
+    });
+    await t.test('importação manual mantém a linha original e protege os dados de origem', async () => {
+      const route = await rpc(manager, 'create_route', 'Manual', 'Centro', date, driver, null);
+      const row = data('manual-file');
+      await rpc(manager, 'import_delivery_file', route, 1, JSON.stringify([row]));
+      const [source] = await as(manager, 'select source from public.delivery_import_sources');
+      assert.deepEqual(source.source, row.source);
+      assert.deepEqual(await as(driver, 'select source from public.delivery_import_sources'), []);
+      await assert.rejects(rpc(manager, 'import_delivery_file', route, 2, JSON.stringify([row])), /duplicate key/);
+    });
+    await t.test('lote de 520 entregas reaproveita uma rota planejada e mantém totais, região, data e posição', async () => {
+      const route = await rpc(manager, 'create_route', 'Planejamento existente', 'São Paulo', '2026-11-19', driver, null);
+      const rows = Array.from({ length: 520 }, (_entry, index) => data(`volume-${index}`, { scheduled_date: '2026-11-19' }));
+      const batch = await prepare(rows);
+      assert.equal((await items(batch)).length, 520);
+      await rpc(manager, 'approve_distribution', batch, 1);
+      assert.deepEqual(await as(manager, `select count(*)::int as total,sum(d.invoice_amount)::float8 as nf,
+        sum(d.order_amount)::float8 as orders,min(d.position) as first,max(d.position) as last
+        from public.deliveries d join public.routes r on r.id=d.route_id
+        where d.coverage_region='Centro' and r.id=$1 and r.driver_id=$2 and r.planned_date='2026-11-19' and not r.released`, [route,driver]),
+      [{ total: 520, nf: 650468, orders: 675480, first: 1, last: 520 }]);
+    });
+    await t.test('desempate compara todos os motoristas e insere a entrega na parada calculada', async () => {
+      const third = randomUUID();
+      await pg.query('insert into auth.users(id,email) values($1,$2)', [third, 'terceiro@test.invalid']);
+      for (const driverId of [driver, other, third])
+        await rpc(manager, 'save_delivery_coverage', null, null, JSON.stringify(rule(driverId, '02000000','02999999','Sobreposição')));
+      const day = '2026-11-20';
+      const routes: { id: string; stops: string[] }[] = [];
+      for (const [index, driverId] of [driver, other, third].entries()) {
+        const route = await rpc(manager, 'create_route', 'Planejada', 'Centro', day, driverId, null);
+        await rpc(manager, 'import_deliveries', route, 1, JSON.stringify([data(`percurso-${index}-1`).row,data(`percurso-${index}-2`).row]));
+        await pg.query("update public.deliveries set address_verified=true,lat=-23.55,lng=-46.63-position/1000.0 where route_id=$1", [route]);
+        const stops = await as(manager, 'select id from public.deliveries where route_id=$1 order by position', [route]);
+        routes.push({ id: route, stops: stops.map((row) => row.id as string) });
+      }
+      async function service(name: string, ...params: unknown[]) {
+        await pg.exec('set role service_role');
+        try {
+          return (await pg.query<{ result: unknown }>(`select public.${name}(${params.map((_, i) => '$' + (i + 1)).join(',')}) as result`, params)).rows[0].result;
+        } finally {
+          await pg.exec('reset role');
+        }
+      }
+      type Plan = { fingerprint: string; routes: { id: string }[] };
+      const draft = async (reference: string) => {
+        const batch = await prepare([data(reference, { scheduled_date: day, postal_code: '02002000' })]);
+        const [item] = await items(batch);
+        return { batch, id: item.id };
+      };
+      const compare = (distances: number[]) => JSON.stringify(routes.map((route, index) => ({
+        route_id: route.id, after_stop_id: route.stops[0], before_stop_id: route.stops[1],
+        base_meters: 12000, detour_meters: distances[index],
+      })));
+      const getPlan = ({ batch, id }: Awaited<ReturnType<typeof draft>>, actor = manager) =>
+        service('get_distribution_proximity', actor, batch, id) as Promise<Plan | null>;
+      const store = ({ batch, id }: Awaited<ReturnType<typeof draft>>, plan: Plan, distances: number[]) =>
+        service('store_distribution_proximity', manager, batch, id, plan.fingerprint, compare(distances));
+
+      const missing = await draft('without-comparison');
+      await pg.query('update public.deliveries set address_verified=false where id=$1', [routes[2].stops[0]]);
+      assert.equal(await getPlan(missing), null);
+      await pg.query('update public.deliveries set address_verified=true where id=$1', [routes[2].stops[0]]);
+      await assert.rejects(getPlan(missing, driver), /gestor/);
+      await assert.rejects(rpc(manager, 'get_distribution_proximity', manager, missing.batch, missing.id), /permission denied/);
+      await assert.rejects(rpc(manager, 'store_distribution_proximity', manager, missing.batch, missing.id, 'fake', compare([0,0,0])), /permission denied/);
+
+      const tie = await draft('tie-on-road');
+      const tiePlan = await getPlan(tie);
+      assert.ok(tiePlan);
+      assert.equal(tiePlan.routes.length, 3);
+      assert.equal(await store(tie, tiePlan, [200,200,400]), true);
+      const [tied] = await items(tie.batch);
+      assert.equal(decision(tied).driver_id, undefined);
+      assert.equal((tied.decision as { proximity: { outcome: string } }).proximity.outcome, 'tie');
+      await assert.rejects(rpc(manager, 'approve_distribution', tie.batch, 2), /pendências/i);
+
+      const chosen = await draft('chosen-on-road');
+      const plan = await getPlan(chosen);
+      assert.ok(plan);
+      assert.equal(await store(chosen, plan, [1200,500,100]), true);
+      assert.equal(decision((await items(chosen.batch))[0]).driver_id, third);
+      await rpc(manager, 'reorder_deliveries', routes[0].id, 2, routes[0].stops.toReversed());
+      await assert.rejects(rpc(manager, 'approve_distribution', chosen.batch, 2), /Recalcule/);
+      await rpc(manager, 'recalculate_distribution', chosen.batch, 2);
+      const refreshed = await getPlan(chosen);
+      assert.ok(refreshed);
+      assert.notEqual(refreshed.fingerprint, plan.fingerprint);
+      assert.equal(await store(chosen, plan, [1200,500,100]), false);
+      routes[0].stops.reverse();
+      assert.equal(await store(chosen, refreshed, [1200,500,100]), true);
+      await rpc(manager, 'approve_distribution', chosen.batch, 4);
+      assert.deepEqual(await as(manager, 'select delivery_reference from public.deliveries where route_id=$1 order by position', [routes[2].id]), [
+        { delivery_reference: 'percurso-2-1' }, { delivery_reference: 'chosen-on-road' }, { delivery_reference: 'percurso-2-2' },
+      ]);
+      assert.equal((await as(manager, 'select released from public.routes where id=$1', [routes[2].id]))[0].released, false);
+      assert.deepEqual(await as(third, 'select id from public.deliveries where route_id=$1', [routes[2].id]), []);
+      assert.equal((await as(manager, "select count(*)::int as total from public.distribution_audit where batch_id=$1 and kind='route_proximity'", [chosen.batch]))[0].total, 2);
+    });
+  } finally {
+    await pg.close();
+  }
+});

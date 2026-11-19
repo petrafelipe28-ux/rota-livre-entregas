@@ -29,11 +29,11 @@ export async function rpc(name: string, args: Record<string, unknown>) {
     if (isDemo() || error.code === 'P0001') throw new Error(error.message);
     if (error.code === '23505')
       throw new Error(
-        name === 'import_deliveries'
+        ['import_deliveries', 'import_delivery_file', 'approve_distribution'].includes(name)
           ? 'Entrega duplicada. Confira a referência, o pedido e a nota fiscal.'
           : 'Registro duplicado ou motorista com outra rota em andamento.',
       );
-    if (error.code === '40001') throw new Error('Rota alterada. Recarregue antes de continuar.');
+    if (error.code === '40001') throw new Error('Os dados foram alterados. Atualize antes de continuar.');
     if (error.code === '42501') throw new Error('Seu perfil não tem acesso a esta operação.');
     if (error.code === 'PGRST301' || error.code === 'PGRST303')
       throw new Error('Sessão inválida ou expirada. Entre novamente.');

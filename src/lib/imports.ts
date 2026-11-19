@@ -2,6 +2,7 @@ import Papa from 'papaparse';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { z } from 'zod';
 import { validateXlsxArchive } from './xlsx-limit';
+import { restoreExportedCsv } from './delivery-export';
 export const importFields = {
   delivery_reference: 'Referência da entrega',
   order_number: 'Pedido',
@@ -24,9 +25,12 @@ export const importFields = {
   scheduled_date: 'Data prevista',
   lat: 'Latitude',
   lng: 'Longitude',
+  notes: 'Observações',
 };
 export type Field = keyof typeof importFields;
+export const cepIssue = 'CEP deve conter 8 dígitos';
 export type RawRow = Record<string, string>;
+export type OriginalDeliverySource = { fields: RawRow; xml?: string };
 export type ImportRow = {
   delivery_reference?: string;
   order_number: string;
@@ -50,6 +54,7 @@ export type ImportRow = {
   lat: number | null;
   lng: number | null;
   address_note: string;
+  notes?: string;
 };
 export type Preview = {
   row: ImportRow;
@@ -85,6 +90,7 @@ const aliases: Record<Field, string[]> = {
   scheduled_date: ['data', 'data prevista', 'scheduled_date'],
   lat: ['latitude', 'lat'],
   lng: ['longitude', 'lng'],
+  notes: ['observacoes', 'observacao', 'notes'],
 };
 const norm = (x: string) =>
   x
@@ -103,6 +109,12 @@ export function suggestMapping(headers: string[]) {
 }
 function numeric(v: string) {
   return v.trim() === '' ? null : Number(v.replace(',', '.'));
+}
+export function normalizedCep(value: string) {
+  const text = value.trim();
+  return /^\d{5}-?\d{3}$/.test(text) && text.replace('-', '') !== '00000000'
+    ? text.replace('-', '')
+    : null;
 }
 function money(value: string) {
   const text = value.replace(/^R\$\s*/i, '');
@@ -129,6 +141,7 @@ export function previewRows(
     customer: string;
     nfe_key: string;
   }[] = [],
+  corrections: Record<number, Partial<Record<Field, string>>> = {},
 ): Preview[] {
   if (raw.length > 1000) throw new Error('Limite de 1.000 entregas por lote.');
   const seen = new Set<string>();
@@ -136,7 +149,7 @@ export function previewRows(
   return raw.map((source, i) => {
     const get = (k: Field) => {
       const key = mapping[k];
-      return key && Object.hasOwn(source, key) ? source[key].trim() : '';
+      return (corrections[i]?.[k] ?? (key && Object.hasOwn(source, key) ? source[key] : '')).trim();
     };
     const row: ImportRow = {
       delivery_reference: get('delivery_reference') || source.delivery_reference?.trim() || '',
@@ -149,7 +162,7 @@ export function previewRows(
       customer: get('customer'),
       address: get('address'),
       district: get('district'),
-      postal_code: get('postal_code').replace(/\D/g, ''),
+      postal_code: normalizedCep(get('postal_code')) ?? get('postal_code'),
       city: get('city'),
       state: get('state').toUpperCase(),
       volumes: numeric(get('volumes')),
@@ -163,6 +176,7 @@ export function previewRows(
       address_note:
         source.address_note ??
         'Endereço importado; conferir antes de validar coordenadas.',
+      notes: get('notes'),
     };
     const errors: string[] = [],
       warnings: string[] = [];
@@ -213,8 +227,8 @@ export function previewRows(
       'TO',
     ];
     if (!states.includes(row.state)) errors.push('UF inválida');
-    if (!/^\d{8}$/.test(row.postal_code))
-      errors.push('CEP deve conter 8 dígitos');
+    if (!normalizedCep(get('postal_code')))
+      errors.push(cepIssue);
     if (!row.order_number && !row.invoice_number && !row.nfe_key)
       errors.push('Informe pedido, nota fiscal ou chave NF-e');
     if (row.nfe_key && !/^\d{44}$/.test(row.nfe_key))
@@ -280,11 +294,17 @@ export function duplicateKeys(row: {
       : '',
   ].filter(Boolean);
 }
-export async function parseFile(file: File): Promise<RawRow[]> {
+export async function parseFile(file: File, keepXml?: (xml: string) => void): Promise<RawRow[]> {
   if (file.size > 5 * 1024 * 1024)
     throw new Error('Cada arquivo pode ter no máximo 5 MB.');
   const ext = file.name.split('.').pop()?.toLowerCase();
-  if (ext === 'xml') return [parseNfe(await file.text())];
+  if (ext === 'xml') {
+    const xml = await file.text();
+    if (xml.includes('\ufffd')) throw new Error('Envie o XML de NF-e com codificação UTF-8.');
+    const row = parseNfe(xml);
+    keepXml?.(xml);
+    return [row];
+  }
   if (ext === 'csv') {
     const text = await file.text();
     if (text.includes('\ufffd'))
@@ -307,7 +327,7 @@ export async function parseFile(file: File): Promise<RawRow[]> {
       throw new Error('Cabeçalhos inválidos ou repetidos');
     if (result.data.length > 1000 || result.meta.truncated)
       throw new Error('Limite de 1.000 linhas por lote.');
-    return result.data;
+    return restoreExportedCsv(result.data, result.meta.fields);
   }
   if (ext === 'xlsx') {
     const buffer = await file.arrayBuffer();
@@ -338,8 +358,11 @@ export async function parseFile(file: File): Promise<RawRow[]> {
         const v = r.getCell(i + 1);
         if (v.type === Excel.ValueType.Formula)
           throw new Error('Substitua fórmulas por valores antes de importar.');
-        row[h] =
-          v.value instanceof Date ? v.value.toISOString().slice(0, 10) : v.text;
+        const value = v.value;
+        if (value instanceof Date) row[h] = value.toISOString().slice(0, 10);
+        else if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && /^0{2,60}$/.test(v.numFmt ?? ''))
+          row[h] = String(value).padStart(v.numFmt.length, '0');
+        else row[h] = v.text;
       });
       if (Object.values(row).some(Boolean)) rows.push({ ...row });
     });

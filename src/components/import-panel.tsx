@@ -14,29 +14,41 @@ import {
   suggestMapping,
   previewRows,
   importFields,
+  cepIssue,
   type RawRow,
+  type OriginalDeliverySource,
   type Field,
   type Preview,
 } from '@/lib/imports';
 import { db, rpc } from '@/lib/supabase';
 import { isDemo } from '@/lib/demo';
 import { displayBrl } from '@/lib/delivery-display';
+import { downloadDeliveryFile } from '@/lib/delivery-export';
 import type { Route, Profile } from '@/lib/types';
-import { Field as FormField, Busy, Empty } from './ui';
+import { Field as FormField, Busy, Empty, Modal } from './ui';
 export default function ImportPanel({
   routes,
   drivers,
   onDone,
+  onPrepared,
 }: {
   routes: Route[];
   drivers: Profile[];
   onDone: () => Promise<void>;
+  onPrepared: (id: string) => void;
 }) {
   const [raw, setRaw] = useState<RawRow[]>([]),
     [mapping, setMapping] = useState<Record<Field, string>>(
       {} as Record<Field, string>,
     ),
     [preview, setPreview] = useState<Preview[]>([]);
+  const [original, setOriginal] = useState<OriginalDeliverySource[]>([]);
+  const [existing, setExisting] = useState<NonNullable<Parameters<typeof previewRows>[2]>>([]);
+  const [edits, setEdits] = useState<Record<number, Partial<Record<Field, string>>>>({});
+  const [editing, setEditing] = useState<number | null>(null);
+  const [templateBusy, setTemplateBusy] = useState(false);
+  const [mode, setMode] = useState<'manual' | 'automatic'>(() => isDemo() ? 'manual' : 'automatic');
+  const [fallbackDate, setFallbackDate] = useState('');
   const [routeId, setRouteId] = useState(''),
     [fileNames, setFileNames] = useState<string[]>([]),
     [step, setStep] = useState(1),
@@ -44,33 +56,41 @@ export default function ImportPanel({
     [error, setError] = useState(''),
     [success, setSuccess] = useState('');
   const selectedRoute = routes.find((r) => r.id === routeId);
-  async function load(files: FileList | null) {
-    if (!files?.length) return;
+  const automatic = mode === 'automatic' && !isDemo();
+  const blockers = preview.some((item) => item.errors.some((message) => !automatic || message !== cepIssue));
+  async function load(files: File[]) {
+    if (!files.length) return;
     setError('');
     setSuccess('');
     setBusy(true);
     try {
       if (files.length > 100)
         throw new Error('No máximo 100 arquivos por lote.');
-      if (Array.from(files).reduce((total, file) => total + file.size, 0) > 25 * 1024 * 1024)
-        throw new Error('O lote pode ter no máximo 25 MB.');
+      if (files.reduce((total, file) => total + file.size, 0) > 5 * 1024 * 1024)
+        throw new Error('Os arquivos do lote podem ter até 5 MiB no total.');
       if (
         files.length > 1 &&
-        Array.from(files).some((f) => !f.name.toLowerCase().endsWith('.xml'))
+        files.some((f) => !f.name.toLowerCase().endsWith('.xml'))
       )
         throw new Error(
           'O envio em lote é exclusivo para XML. Envie uma planilha por vez.',
         );
       const rows: RawRow[] = [];
-      for (const file of Array.from(files)) {
-        rows.push(...(await parseFile(file)));
+      const sources: OriginalDeliverySource[] = [];
+      for (const file of files) {
+        let xml = '';
+        const parsed = await parseFile(file, (contents) => { xml = contents; });
+        rows.push(...parsed);
+        sources.push(...parsed.map((fields) => xml ? { fields, xml } : { fields }));
         if (rows.length > 1000)
           throw new Error('Limite total de 1.000 entregas.');
       }
       if (!rows.length) throw new Error('Nenhuma entrega encontrada.');
       setRaw(rows);
+      setOriginal(sources);
+      setEdits({});
       setMapping(suggestMapping(Object.keys(rows[0])));
-      setFileNames(Array.from(files).map((f) => f.name));
+      setFileNames(files.map((f) => f.name));
       setStep(2);
       setPreview([]);
     } catch (e) {
@@ -79,20 +99,27 @@ export default function ImportPanel({
       setBusy(false);
     }
   }
+  function evaluate(saved: NonNullable<Parameters<typeof previewRows>[2]>, changes = edits) {
+    const rows = previewRows(raw, mapping, saved, changes);
+    if (!automatic && selectedRoute) {
+      const driver = drivers.find((d) => d.id === selectedRoute.driver_id);
+      for (const item of rows) {
+        if (item.row.driver && ![driver?.name, driver?.id].includes(item.row.driver))
+          item.errors.push('Motorista da planilha difere da rota de destino');
+        if (item.row.route && ![selectedRoute.name, selectedRoute.id].includes(item.row.route))
+          item.errors.push('Rota da planilha difere da rota de destino');
+      }
+    }
+    setPreview(rows);
+  }
   async function validate() {
     setBusy(true);
     setError('');
     try {
-      if (!selectedRoute) throw new Error('Selecione a rota de destino.');
+      if (automatic ? !fallbackDate : !selectedRoute)
+        throw new Error(automatic ? 'Informe a data para os registros sem previsão.' : 'Selecione a rota de destino.');
       // Busca só identificadores fiscais necessários à conferência de duplicidade.
-      const existing: {
-        delivery_reference?: string;
-        order_number: string;
-        invoice_number: string;
-        invoice_series: string;
-        customer: string;
-        nfe_key: string;
-      }[] = [];
+      const saved: NonNullable<Parameters<typeof previewRows>[2]> = [];
       for (let start = 0; ; start += 1000) {
         const result = await db()
           .from('deliveries')
@@ -100,24 +127,11 @@ export default function ImportPanel({
           .order('id')
           .range(start, start + 999);
         if (result.error) throw new Error('Não foi possível consultar as entregas já importadas.');
-        existing.push(...result.data);
+        saved.push(...result.data);
         if (result.data.length < 1000) break;
       }
-      const rows = previewRows(raw, mapping, existing);
-      const driver = drivers.find((d) => d.id === selectedRoute.driver_id);
-      for (const item of rows) {
-        if (
-          item.row.driver &&
-          ![driver?.name, driver?.id].includes(item.row.driver)
-        )
-          item.errors.push('Motorista da planilha difere da rota de destino');
-        if (
-          item.row.route &&
-          ![selectedRoute.name, selectedRoute.id].includes(item.row.route)
-        )
-          item.errors.push('Rota da planilha difere da rota de destino');
-      }
-      setPreview(rows);
+      setExisting(saved);
+      evaluate(saved);
       setStep(3);
     } catch (e) {
       setError((e as Error).message);
@@ -127,23 +141,39 @@ export default function ImportPanel({
   }
   async function confirm() {
     if (
-      !selectedRoute ||
-      preview.some((r) => r.errors.length) ||
+      (automatic ? !fallbackDate : !selectedRoute) ||
+      blockers ||
       !preview.length
     )
       return;
     setBusy(true);
     setError('');
     try {
-      await rpc('import_deliveries', {
+      if (automatic) {
+        const id = await rpc('prepare_distribution', {
+          p_date: fallbackDate,
+          p_rows: preview.map((item, index) => ({ row: item.row, source: original[index] })),
+        }) as string;
+        setRaw([]);
+        setOriginal([]);
+        setPreview([]);
+        setStep(1);
+        onPrepared(id);
+        return;
+      }
+      if (!selectedRoute) return;
+      const demo = isDemo();
+      await rpc(demo ? 'import_deliveries' : 'import_delivery_file', {
         p_route: routeId,
         p_version: selectedRoute.version,
-        p_rows: preview.map((p) => p.row),
+        p_rows: demo ? preview.map((p) => p.row)
+          : preview.map((item,index) => ({ row: item.row, source: original[index] })),
       });
       setSuccess(
         `${preview.length} entrega(s) importada(s). Aguardam conferência dos endereços para aparecer no mapa.`,
       );
       setRaw([]);
+      setOriginal([]);
       setPreview([]);
       setStep(1);
       await onDone();
@@ -154,16 +184,28 @@ export default function ImportPanel({
       setBusy(false);
     }
   }
-  function template() {
-    const csv =
-      'Referência da entrega;Pedido;Nota fiscal;Série;Valor da NF;Valor do pedido;Chave NF-e;Cliente;Endereço completo;Bairro;CEP;Cidade;UF;Volumes;Peso;Telefone;Motorista;Rota;Data prevista;Latitude;Longitude\r\n';
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(
-      new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }),
-    );
-    a.download = 'modelo-entregas.csv';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  async function template() {
+    setTemplateBusy(true);
+    setError('');
+    try {
+      const { default: Excel } = await import('exceljs');
+      const book = new Excel.Workbook();
+      const sheet = book.addWorksheet('Entregas');
+      const textColumns = new Set(['delivery_reference', 'order_number', 'invoice_number', 'invoice_series', 'nfe_key', 'postal_code', 'phone', 'scheduled_date']);
+      sheet.columns = Object.entries(importFields).map(([key, header]) => ({
+        header, width: key === 'nfe_key' ? 48 : Math.max(15, header.length + 2),
+        style: textColumns.has(key) ? { numFmt: '@' } : {},
+      }));
+      sheet.getRow(1).font = { bold: true };
+      sheet.views = [{ state: 'frozen', ySplit: 1 }];
+      downloadDeliveryFile(new Blob([await book.xlsx.writeBuffer()], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }), 'modelo-entregas.xlsx');
+    } catch {
+      setError('Não foi possível gerar a planilha-modelo. Tente novamente.');
+    } finally {
+      setTemplateBusy(false);
+    }
   }
   return (
     <div className="import-page">
@@ -178,8 +220,8 @@ export default function ImportPanel({
           <h2>Do arquivo para a sua operação</h2>
           <p>Importe, confira e distribua. Sem redigitar cada entrega.</p>
         </div>
-        <button className="btn secondary" onClick={template}>
-          <Download size={17} /> Baixar modelo CSV
+        <button className="btn secondary" onClick={template} disabled={templateBusy}>
+          <Download size={17} /> {templateBusy ? 'Gerando modelo…' : 'Baixar modelo Excel'}
         </button>
       </div>
       <div className="steps">
@@ -218,7 +260,7 @@ export default function ImportPanel({
                 multiple
                 disabled={busy}
                 onChange={(e) => {
-                  void load(e.target.files);
+                  void load(Array.from(e.target.files ?? []));
                   e.target.value = '';
                 }}
               />
@@ -231,16 +273,14 @@ export default function ImportPanel({
                 Selecionar arquivos <ArrowRight size={17} />
               </span>
               <small>
-                CSV em UTF-8, XLSX ou XML · até 5 MB por arquivo · 1.000
-                entregas por lote
+                CSV em UTF-8, primeira aba do XLSX ou XML de NF-e · até 1.000 entregas e 5 MiB por lote
               </small>
             </label>
             <div className="privacy-note">
               <CheckCircle2 size={18} />
               <p>
-                O arquivo é lido no seu navegador. Apenas os dados conferidos
-                são enviados ao banco na confirmação. Nenhum endereço é enviado
-                a serviços de mapas.
+                O navegador lê o arquivo. Ao confirmar, a operação autenticada guarda os dados
+                conferidos e a origem para revisão pelo gestor.
               </p>
             </div>
           </>
@@ -254,7 +294,22 @@ export default function ImportPanel({
                 <small>{raw.length} registros encontrados</small>
               </div>
             </div>
-            <FormField label="Rota de destino">
+            {!isDemo() && (
+              <FormField label="Forma de distribuição">
+                <select value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}>
+                  <option value="automatic">Revisar distribuição por cobertura</option>
+                  <option value="manual">Importar para uma rota existente</option>
+                </select>
+              </FormField>
+            )}
+            {automatic ? (
+              <>
+                <FormField label="Data para entregas sem previsão">
+                  <input type="date" required value={fallbackDate} onChange={(event) => setFallbackDate(event.target.value)} />
+                </FormField>
+                <p className="muted">As regras de cobertura serão avaliadas no Supabase. Motorista ou rota informados na planilha ficam no registro de origem para consulta.</p>
+              </>
+            ) : <FormField label="Rota de destino">
               <select
                 value={routeId}
                 required
@@ -270,10 +325,10 @@ export default function ImportPanel({
                     </option>
                   ))}
               </select>
-            </FormField>
+            </FormField>}
             <p className="muted">
-              Para várias rotas ou motoristas, separe os arquivos por destino.
-              Os campos de atribuição serão conferidos.
+              {automatic ? 'O lote ficará disponível para revisão antes de criar as rotas.' :
+                'Na importação manual, use um arquivo por destino. Os campos de atribuição serão conferidos.'}
             </p>
             <p className="muted">
               Se um pedido ou uma nota for dividido em várias entregas, informe
@@ -326,7 +381,7 @@ export default function ImportPanel({
               </button>
               <button
                 className="btn primary"
-                disabled={busy || !routeId}
+                disabled={busy || (automatic ? !fallbackDate : !routeId)}
                 onClick={validate}
               >
                 {busy ? (
@@ -354,8 +409,8 @@ export default function ImportPanel({
               <span>{preview.length} endereços para conferir</span>
             </div>
             <p className="muted">
-              O lote é importado por inteiro. Corrija erros no arquivo e reenvie
-              antes de confirmar. O banco verifica duplicidades novamente.
+              Corrija os registros na tabela. O banco verifica duplicidades novamente.
+              {automatic && ' CEPs inválidos podem seguir para Pendências e precisam de conferência antes da aprovação.'}
             </p>
             <div className="table-wrap">
               <table>
@@ -398,6 +453,9 @@ export default function ImportPanel({
                             {x}
                           </small>
                         ))}
+                        <button className="text-btn" onClick={() => setEditing(p.line - 2)}>
+                          Corrigir linha {p.line}
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -414,14 +472,14 @@ export default function ImportPanel({
               </button>
               <button
                 className="btn primary"
-                disabled={busy || preview.some((p) => p.errors.length > 0)}
+                disabled={busy || blockers}
                 onClick={confirm}
               >
                 {busy ? (
                   <Busy />
                 ) : (
                   <>
-                    Importar {preview.length} entregas <ArrowRight size={17} />
+                    {automatic ? 'Enviar para análise' : `Importar ${preview.length} entregas`} <ArrowRight size={17} />
                   </>
                 )}
               </button>
@@ -430,6 +488,30 @@ export default function ImportPanel({
         )}
         {busy && step === 1 && <Busy />}
       </div>
+      {editing !== null && (
+        <Modal title={`Corrigir linha ${editing + 2}`} onClose={() => setEditing(null)}>
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            const values = new FormData(event.currentTarget);
+            const changes = { ...edits, [editing]: Object.fromEntries(values) as Partial<Record<Field, string>> };
+            setEdits(changes);
+            evaluate(existing, changes);
+            setEditing(null);
+          }}>
+            <div className="form-grid">
+              {(Object.entries(importFields) as [Field, string][]).map(([field, label]) => (
+                <FormField key={field} label={label}>
+                  <input name={field} maxLength={2000} defaultValue={
+                    edits[editing]?.[field] ?? raw[editing]?.[mapping[field]] ??
+                    (field === 'delivery_reference' ? raw[editing]?.delivery_reference : '') ?? ''
+                  } />
+                </FormField>
+              ))}
+            </div>
+            <button className="btn primary">Aplicar correção</button>
+          </form>
+        </Modal>
+      )}
       <div className="feature-row">
         <div>
           <FileSpreadsheet size={23} />
@@ -455,7 +537,7 @@ export default function ImportPanel({
           </p>
         </div>
       </div>
-      {!routes.some((r) => r.state === 'planned') && (
+      {!automatic && !routes.some((r) => r.state === 'planned') && (
         <Empty
           title="Crie uma rota primeiro"
           text="Uma rota planejada e um motorista cadastrado são necessários para receber as entregas."

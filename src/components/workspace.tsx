@@ -34,11 +34,11 @@ import { configured, db, rpc } from '@/lib/supabase';
 import { demoStore, DEMO_MANAGER } from '@/lib/demo';
 import type { Profile, Route, Delivery, Vehicle, Status } from '@/lib/types';
 import { statusLabel, routeLabel } from '@/lib/types';
-import { spreadsheetValues } from '@/lib/spreadsheet-values';
+import { downloadDeliveries, exportRows } from '@/lib/delivery-export';
 import { driverRoutes } from '@/lib/driver-routes';
 import Auth from './auth';
 import RoutePanel from './route-panel';
-import ImportPanel from './import-panel';
+import DeliveryOperations from './delivery-operations';
 import DriverRoutes from './driver-routes';
 import { Logo, Modal, Field, Empty, Busy, DeliveryStatus } from './ui';
 const DeliveryMap = dynamic(() => import('./delivery-map'), { ssr: false });
@@ -381,72 +381,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   async function exportReport() {
     setBusy(true);
     try {
-      const { default: Excel } = await import('exceljs');
-      const book = new Excel.Workbook();
-      book.creator = 'Rota Livre';
-      const sheet = book.addWorksheet('Entregas');
-      sheet.columns = [
-        { header: 'Rota', key: 'route', width: 25 },
-        { header: 'Data da rota', key: 'date', width: 16 },
-        { header: 'Motorista', key: 'driver', width: 25 },
-        { header: 'Ordem', key: 'position', width: 10 },
-        { header: 'Referência da entrega', key: 'delivery_reference', width: 24 },
-        { header: 'Pedido', key: 'order_number', width: 18 },
-        { header: 'Nota fiscal', key: 'invoice_number', width: 18 },
-        { header: 'Valor da NF', key: 'invoice_amount', width: 18, style: { numFmt: '"R$" #,##0.00' } },
-        { header: 'Valor do pedido', key: 'order_amount', width: 18, style: { numFmt: '"R$" #,##0.00' } },
-        { header: 'Série', key: 'invoice_series', width: 10 },
-        { header: 'Chave NF-e', key: 'nfe_key', width: 46 },
-        { header: 'Cliente', key: 'customer', width: 30 },
-        { header: 'Endereço', key: 'address', width: 50 },
-        { header: 'Bairro', key: 'district', width: 25 },
-        { header: 'CEP', key: 'postal_code', width: 12 },
-        { header: 'Cidade', key: 'city', width: 25 },
-        { header: 'UF', key: 'state', width: 8 },
-        { header: 'Volumes', key: 'volumes', width: 12 },
-        { header: 'Peso', key: 'weight', width: 12 },
-        { header: 'Status', key: 'status', width: 20 },
-        { header: 'Observações', key: 'notes', width: 50 },
-        { header: 'Previsão', key: 'scheduled_date', width: 16 },
-        { header: 'Atualizado (Brasília)', key: 'updated_at', width: 25 },
-      ];
-      visibleDeliveries.forEach((d) => {
-        const r = routes.find((r) => r.id === d.route_id)!;
-        sheet.addRow(spreadsheetValues({
-          ...d,
-          route: r.name,
-          date: r.planned_date,
-          driver: drivers.find((p) => p.id === r.driver_id)?.name ?? '',
-          status: statusLabel[d.status],
-          updated_at: new Date(d.updated_at).toLocaleString('pt-BR', {
-            timeZone: 'America/Sao_Paulo',
-          }),
-        }));
-      });
-      sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-      sheet.getRow(1).fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FF532032' },
-      };
-      sheet.views = [{ state: 'frozen', ySplit: 1 }];
-      sheet.autoFilter = {
-        from: { row: 1, column: 1 },
-        to: { row: 1, column: sheet.columnCount },
-      };
-      const buffer = await book.xlsx.writeBuffer();
-      const url = URL.createObjectURL(
-        new Blob([buffer], {
-          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        }),
-      );
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = demo
-        ? 'rota-livre-DEMONSTRACAO.xlsx'
-        : 'rota-livre-relatorio.xlsx';
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await downloadDeliveries(exportRows(visibleDeliveries, routes, drivers), 'xlsx', demo);
       notify('Relatório Excel exportado.');
     } catch {
       notify('Não foi possível exportar o relatório.', true);
@@ -509,10 +444,10 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   };
   const title =
     page === 'overview'
-      ? 'Toda a operação. Um só lugar.'
+      ? 'Visão geral das entregas'
       : page === 'routes'
         ? manager
-          ? 'Cada rota, uma nova possibilidade.'
+          ? 'Rotas dos motoristas'
           : 'Seu caminho.'
         : names[page];
   function changePage(p: Page) {
@@ -1135,7 +1070,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             </>
           )}
           {page === 'import' && manager && (
-            <ImportPanel routes={routes} drivers={drivers} onDone={refresh} />
+            <DeliveryOperations routes={routes} deliveries={deliveries} people={drivers} onRefresh={refresh} />
           )}
           {page === 'drivers' && manager && (
             <div className="panel">
@@ -1301,9 +1236,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                     {process.env.NEXT_PUBLIC_MAP_TILES_URL
                       ? 'Base cartográfica configurada pelo responsável.'
                       : 'Sem provedor externo de mapas. Nenhum endereço é enviado para geocodificação.'}{' '}
-                    O GPS só abre após sua confirmação. Sugestão automática
-                    depende de integração futura com um serviço de roteamento
-                    aprovado.
+                    O GPS só abre após sua confirmação. O desempate por percurso
+                    depende de um serviço de roteamento aprovado e de coordenadas conferidas.
                   </p>
                 </div>
               </div>

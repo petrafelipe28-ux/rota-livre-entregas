@@ -2,6 +2,8 @@
 
 Para preparar e homologar o novo Supabase, consulte o [roteiro de segurança](docs/SEGURANCA.md).
 
+O fluxo do gestor para importar, exportar e distribuir entregas por cobertura está descrito no [guia de distribuição](docs/DISTRIBUICAO.md).
+
 ## Prévia online na Vercel
 
 O projeto está preparado para publicação na Vercel como Next.js com Node.js 24.x. A demonstração em `/demo` não exige variáveis do Supabase. Para publicar pelo navegador, sem instalar Node.js no Windows, siga [o passo a passo da Vercel](docs/VERCEL.md). A hospedagem precisa ser autorizada na conta Vercel; a URL HTTPS final será a retornada pelo deploy concluído. O plano gratuito depende de elegibilidade e não há contratação automática de serviços pagos.
@@ -69,6 +71,8 @@ No SQL Editor do **novo projeto**, aplique uma vez e nesta ordem:
 2. `supabase/migrations/202611160002_storage.sql`
 3. `supabase/migrations/202611160003_security.sql`
 4. `supabase/migrations/202611180004_driver_routes.sql`
+5. `supabase/migrations/202611180005_distribution.sql`
+6. `supabase/migrations/202611180006_route_proximity.sql`
 
 As migrations são versionadas e não devem ser reaplicadas manualmente. Alternativamente, vincule **explicitamente o novo projeto** pelo Supabase CLI e use `supabase db push`. Não há comandos que escolham um projeto remoto automaticamente neste repositório.
 
