@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { Workbook } from 'exceljs';
 import { parseFile, previewRows, suggestMapping } from '../src/lib/imports';
+import { buildDepartureGroups } from '../src/lib/delivery-departures';
+import type { DriverOperationData } from '../src/lib/types';
 
 test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomicidade', async (t) => {
   const pg = new PGlite();
@@ -333,7 +335,7 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       assert.deepEqual(await as(other, 'select id from public.delivery_departures'), []);
       const assigned = await as(courier, `select d.id,d.delivery_reference,d.status,d.position,d.notes,
         d.invoice_amount::float8 as nf,d.order_amount::float8 as pedido,r.id as route,r.origin_route_id,r.version,
-        r.region,r.released,w.number as wave from public.deliveries d join public.routes r on r.id=d.route_id
+        r.region,r.released,r.origin_number,w.number as wave from public.deliveries d join public.routes r on r.id=d.route_id
         left join public.delivery_departures w on w.id=r.departure_id order by delivery_reference`);
       assert.equal(assigned.length, 5);
       assert.equal(new Set(assigned.map((row) => row.id)).size, 5);
@@ -342,6 +344,7 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
         ['reject-a',null,null,'Área A','pending'], ['third-a',3,routeA,'Área A','pending'],
       ]);
       const moved = assigned.find((row) => row.delivery_reference === 'move-a')!;
+      assert.equal(moved.origin_number, (await as(manager, 'select origin_number from public.routes where id=$1', [routeA]))[0].origin_number);
       assert.deepEqual([moved.id, moved.nf, moved.pedido, moved.notes, moved.released], [
         stop('move-a'),1250.9,1299,'Observação de teste',false,
       ]);
@@ -380,6 +383,81 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       assert.deepEqual(await as(other, 'select id from public.deliveries where id=$1', [moved.id]), []);
       const [history] = await as(manager, 'select status,reason,review_note,requested_by,reviewed_by from public.delivery_departure_requests where id=$1', [rejected]);
       assert.deepEqual(history, { status:'rejected',reason:'Cliente pediu outro horário',review_note:'Manter na primeira saída',requested_by:courier,reviewed_by:manager });
+    });
+    await t.test('salva todos os pedidos de várias rotas, rejeita conflito e mantém posições bloqueadas', async () => {
+      const courier = randomUUID();
+      await pg.query('insert into auth.users(id,email) values($1,$2)', [courier, 'sequencia@test.invalid']);
+      const day = '2026-11-28';
+      const first = await rpc(manager, 'create_route', 'Norte', 'Norte', day, courier, null);
+      const second = await rpc(manager, 'create_route', 'Sul', 'Sul', day, courier, null);
+      for (const [letter, route] of [['a',first],['b',second]]) {
+        const bulk = Array.from({ length: 15 }, (_, index) => data(`ordem-${letter}-${index}`).row);
+        await rpc(manager, 'import_deliveries', route, 1, JSON.stringify(bulk));
+        await rpc(manager, 'configure_route', route, 2, courier, null, true);
+      }
+      const read = async () => as(courier, `select d.id,r.id as route,r.version,d.position
+        from public.deliveries d join public.routes r on r.id=d.route_id where r.planned_date=$1
+        order by r.origin_number,d.position`, [day]);
+      const versions = (rows: Awaited<ReturnType<typeof read>>) => JSON.stringify(Object.fromEntries(rows.map((row) => [row.route, row.version])));
+      const initial = await read();
+      assert.equal(initial.length, 30);
+      const firstIds = initial.slice(0,15).map((row) => row.id as string);
+      const secondIds = initial.slice(15).map((row) => row.id as string);
+      const order = secondIds.toReversed().flatMap((id,index) => [id,firstIds[index]]);
+      let version = versions(initial);
+      const save = (ids: string[], actor = courier, wave: string | null = null) => rpc(actor, 'save_departure_order', day, wave, version, ids);
+      await assert.rejects(save(order.slice(0,24)), /sequência completa/);
+      await assert.rejects(save([order[1],...order.slice(1)]), /repetidas/);
+      await assert.rejects(save(order, other), /não autorizada/);
+      await assert.rejects(save(order, manager), /exclusiva do motorista/);
+      await assert.rejects(save(order, courier, randomUUID()), /não autorizada/);
+      await save(order);
+      await assert.rejects(save(order), /saída foi alterada/i);
+      assert.deepEqual(await as(other, 'select * from public.get_departure_orders()'), []);
+      assert.deepEqual(await as(courier, 'select planned_date::text,departure_id,delivery_ids from public.get_departure_orders()'), [
+        { planned_date: day, departure_id: null, delivery_ids: order },
+      ]);
+      let current = await read();
+      assert.deepEqual(current.filter((row) => row.route===second).map((row) => row.id), secondIds.toReversed());
+      assert.equal((await as(courier, "select count(*)::int as total from public.events where kind='departure_sequence_saved'"))[0].total, 2);
+      await rpc(courier, 'reorder_deliveries', second,current.find((row) => row.route===second)!.version,secondIds);
+      const expected = secondIds.flatMap((id,index) => [id,firstIds[index]]);
+      const [projected] = (await pg.query<{ ids: string[] }>(`select private.effective_departure_order($1,$2,null,$3::uuid[]) as ids`,
+        [courier,day,order])).rows;
+      assert.deepEqual(projected.ids,expected);
+      const [managerView] = await as(manager, 'select public.get_driver_operation($1) as operation', [courier]);
+      const view = managerView.operation as DriverOperationData;
+      const [group] = buildDepartureGroups(view.routes, view.deliveries, view.departures, courier, view.orders, new Set(view.visible_delivery_ids));
+      assert.deepEqual(group.entries.map(({ delivery }) => delivery.id), expected);
+      assert.equal(group.sequenceSource, 'manual');
+      assert.equal(view.limit_cents, null);
+      current = await read();
+      await rpc(courier, 'start_route', first,current.find((row) => row.route===first)!.version);
+      version = versions(await read());
+      await assert.rejects(save([expected[1], expected[0], ...expected.slice(2)]), /mantêm a posição/);
+      assert.deepEqual((await as(courier, 'select delivery_ids from public.get_departure_orders()'))[0].delivery_ids, order);
+    });
+    await t.test('somente o gestor cadastra e consulta um limite individual, com concorrência e desligamento da regra', async () => {
+      const read = async (actor: string, target = driver) =>
+        (await as(actor, 'select public.get_driver_operation($1) as operation', [target]))[0].operation as DriverOperationData;
+      const save = (actor: string, version: number, cents: number | null) => rpc(actor, 'set_driver_cargo_limit', driver, version, cents);
+      assert.equal((await read(manager)).limit_version, 0);
+      await assert.rejects(read(driver), /exclusiva do gestor/);
+      await assert.rejects(read(other), /exclusiva do gestor/);
+      await assert.rejects(read(retired), /exclusiva do gestor/);
+      await assert.rejects(save(driver, 0, 125000), /exclusiva do gestor/);
+      await assert.rejects(save(manager, 0, -1), /confira o limite/i);
+      await assert.rejects(as(driver, 'select limit_cents from private.driver_cargo_limits'), /permission denied/);
+      await save(manager, 0, 125000);
+      assert.equal((await read(manager)).limit_cents, 125000);
+      assert.equal((await read(manager, other)).limit_cents, null);
+      await assert.rejects(save(manager, 0, null), /limite foi alterado/);
+      await save(manager, 1, null);
+      assert.equal((await read(manager)).limit_cents, null);
+      assert.equal((await read(manager)).limit_version, 2);
+      assert.equal((await pg.query<{ allowed: boolean }>(
+        "select has_function_privilege('anon','public.get_driver_operation(uuid)','execute') as allowed",
+      )).rows[0].allowed, false);
     });
   } finally {
     await pg.close();

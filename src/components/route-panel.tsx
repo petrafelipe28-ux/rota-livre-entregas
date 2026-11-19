@@ -1,7 +1,8 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
+  ArrowLeft,
   ArrowUp,
   ArrowDown,
   GripVertical,
@@ -17,7 +18,7 @@ import {
   ChevronRight,
   Clock,
   Phone,
-  Map,
+  Map as MapIcon,
   History,
   AlertTriangle,
   Route as RouteIcon,
@@ -34,7 +35,7 @@ import type {
 } from '@/lib/types';
 import { statusLabel, routeLabel, eventLabel } from '@/lib/types';
 import { reorder, selectSequence, nextDelivery } from '@/lib/sequence';
-import { samePlanningDay, suggestRoute } from '@/lib/driver-routes';
+import { samePlanningDay, suggestRoute, verifiedDeliveryCoordinates } from '@/lib/driver-routes';
 import { displayPlannedDate } from '@/lib/delivery-display';
 import { rpc, db } from '@/lib/supabase';
 import { isDemo } from '@/lib/demo';
@@ -48,6 +49,7 @@ const DeliveryMap = dynamic(() => import('./delivery-map'), {
     </div>
   ),
 });
+export { DeliveryMap as PlanningMap };
 export default function RoutePanel({
   route,
   items,
@@ -58,7 +60,7 @@ export default function RoutePanel({
   initialMap = true,
   initialDeliveryId,
   startBlocked = false,
-  onShowAllRoutes,
+  departureMap,
   planning,
   onRefresh,
   notify,
@@ -73,13 +75,14 @@ export default function RoutePanel({
   initialMap?: boolean;
   initialDeliveryId?: string;
   startBlocked?: boolean;
-  onShowAllRoutes?: () => void;
+  departureMap?: { items: Delivery[]; label: string; select: (id: string) => void; back: () => void };
   planning?: { routes: Route[]; deliveries: Delivery[] };
   onRefresh: () => Promise<void>;
   notify: (message: string, error?: boolean) => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const [draft, setDraft] = useState(items),
+    [sourceItems, setSourceItems] = useState(items),
     [selected, setSelected] = useState<string | null>(initialDeliveryId ?? null),
     [builder, setBuilder] = useState(false),
     [chosen, setChosen] = useState<string[]>([]),
@@ -94,14 +97,23 @@ export default function RoutePanel({
     [formError, setFormError] = useState('');
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const listDetail = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const mapColumn = useRef<HTMLDivElement>(null);
+  const mobileBackButton = useRef<HTMLButtonElement>(null);
+  const reviewingDeparture = !!departureMap;
+  if (sourceItems !== items) {
+    setSourceItems(items);
     setDraft(items);
     setBuilder(false);
     setChosen([]);
-  }, [items]);
+  }
   useEffect(() => {
+    if (reviewingDeparture && initialDeliveryId && window.matchMedia('(max-width: 760px)').matches) {
+      mapColumn.current?.scrollIntoView({ block: 'start' });
+      mobileBackButton.current?.focus({ preventScroll: true });
+      return;
+    }
     reviewHeading.current?.focus();
-  }, []);
+  }, [reviewingDeparture, initialDeliveryId]);
   useEffect(() => {
     if (selected && !mapVisible) listDetail.current?.focus();
   }, [selected, mapVisible]);
@@ -109,7 +121,18 @@ export default function RoutePanel({
     next = nextDelivery(draft),
     done = items.filter((d) => d.status === 'delivered').length;
   const changed = draft.some((d, i) => items[i]?.id !== d.id),
-    editable = route.state !== 'completed';
+    editable = departureMap ? route.state === 'planned' && items.every((item) => item.status === 'pending') : route.state !== 'completed';
+  const departureItems = departureMap?.items;
+  const mapItems = useMemo(() => {
+    if (!departureItems) return draft;
+    let cursor = 0;
+    return departureItems.map((item) => {
+      if (item.route_id !== route.id) return item;
+      const edited = draft[cursor++];
+      return edited ? { ...edited, position: item.position } : item;
+    });
+  }, [departureItems, draft, route.id]);
+  const positionInMap = useMemo(() => new Map(mapItems.map((item) => [item.id, item.position])), [mapItems]);
   const moveTargets = detail?.status === 'pending' && planning && profile.role === 'manager'
     ? planning.routes.filter((target) => samePlanningDay(route, target))
     : [];
@@ -413,18 +436,13 @@ export default function RoutePanel({
           </div>
         </div>
         <div className="toolbar-actions">
-          <button
+          {profile.role === 'manager' && <button
             className={'btn ' + (mapVisible ? 'secondary' : 'primary')}
             onClick={() => setMapVisible(!mapVisible)}
           >
-            {mapVisible ? <List size={17} /> : <Map size={17} />}
+            {mapVisible ? <List size={17} /> : <MapIcon size={17} />}
             {mapVisible ? 'Lista' : 'Mostrar mapa'}
-          </button>
-          {onShowAllRoutes && (
-            <button className="btn secondary" onClick={onShowAllRoutes}>
-              Todas as entregas
-            </button>
-          )}
+          </button>}
           {editable && !builder && !changed && (
             <button
               className="btn primary"
@@ -520,7 +538,7 @@ export default function RoutePanel({
                     <button
                       className="stop-main"
                       onClick={() => setSelected(d.id)}
-                      aria-label={`Detalhes da parada ${d.position}: ${d.customer}`}
+                      aria-label={`Detalhes da parada ${positionInMap.get(d.id) ?? d.position}: ${d.customer}`}
                     >
                       <span
                         className={
@@ -531,14 +549,14 @@ export default function RoutePanel({
                         {d.status === 'delivered' ? (
                           <Check size={17} />
                         ) : (
-                          d.position
+                          positionInMap.get(d.id) ?? d.position
                         )}
                       </span>
                       <span>
                         <span className="stop-kicker">
                           {d.id === next?.id
                             ? 'PRÓXIMA ENTREGA'
-                            : `PARADA ${d.position}`}
+                            : `PARADA ${positionInMap.get(d.id) ?? d.position}`}
                         </span>
                         <strong>{d.customer}</strong>
                       </span>
@@ -620,17 +638,26 @@ export default function RoutePanel({
           )}
         </div>
         {mapVisible && (
-          <div className="map-column">
+          <div className="map-column" ref={mapColumn}>
+            {departureMap && (
+              <button type="button" className="btn secondary map-return-to-cards" ref={mobileBackButton} onClick={departureMap.back}>
+                <ArrowLeft size={17} aria-hidden="true" /> Voltar às minhas entregas
+              </button>
+            )}
             <DeliveryMap
-              items={draft}
+              items={mapItems}
               selected={selected}
-              onSelect={setSelected}
-              nextId={next?.id}
+              onSelect={(id) => {
+                if (draft.some((item) => item.id === id)) setSelected(id);
+                else departureMap?.select(id);
+              }}
+              nextId={(departureMap ? nextDelivery(mapItems) : next)?.id}
+              centerSelected={!!departureMap}
             />
             {detail ? (
               <div className="panel selected-detail">
                 <div className="detail-heading">
-                  <span className="eyebrow">PARADA {detail.position}</span>
+                  <span className="eyebrow">PARADA {positionInMap.get(detail.id) ?? detail.position}</span>
                   <button
                     className="icon-btn"
                     aria-label="Fechar detalhes"
@@ -640,6 +667,7 @@ export default function RoutePanel({
                   </button>
                 </div>
                 <h3>{detail.customer}</h3>
+                {departureMap && <p className="muted">Rota de origem {displayLabel ?? route.name} · {departureMap.label}</p>}
                 <DeliveryInformation delivery={detail} />
                 <div className="detail-tags">
                   {detail.invoice_series && <span>Série {detail.invoice_series}</span>}
@@ -659,7 +687,7 @@ export default function RoutePanel({
                 {detail.notes && (
                   <div className="notice info">{detail.notes}</div>
                 )}
-                {!detail.address_verified && (
+                {!verifiedDeliveryCoordinates(detail) && (
                   <p className="text-warning">
                     <AlertTriangle size={14} /> Endereço aguardando conferência
                     do gestor
@@ -693,6 +721,7 @@ export default function RoutePanel({
                     ))}
                   <button
                     className="btn primary"
+                    disabled={!!departureMap && !verifiedDeliveryCoordinates(detail)}
                     onClick={() => openModal('navigate')}
                   >
                     <Navigation size={16} />

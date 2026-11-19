@@ -27,7 +27,7 @@ export function samePlanningDay(source: Route, target: Route) {
     source.planned_date === target.planned_date;
 }
 
-function verifiedPoint(delivery: Delivery) {
+export function verifiedDeliveryCoordinates(delivery: Delivery) {
   const { lat, lng } = delivery;
   return delivery.address_verified && lat != null && lng != null &&
     Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
@@ -43,14 +43,14 @@ function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: numb
 }
 
 export function suggestRoute(source: Route, stop: Delivery, routes: Route[], deliveries: Delivery[]) {
-  const point = verifiedPoint(stop);
+  const point = verifiedDeliveryCoordinates(stop);
   if (!point) return null;
   const candidates = routes.filter((route) => samePlanningDay(source, route));
   const distances = new Map([source, ...candidates].map((route) => [route.id, [] as number[]]));
   for (const delivery of deliveries) {
     const matches = distances.get(delivery.route_id);
     if (!matches || delivery.id === stop.id) continue;
-    const neighbor = verifiedPoint(delivery);
+    const neighbor = verifiedDeliveryCoordinates(delivery);
     if (neighbor) matches.push(distanceKm(point, neighbor));
   }
   const closest = candidates.flatMap((route) => {

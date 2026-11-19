@@ -107,6 +107,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
                 >
                   Entrar como motorista
                 </button>
+                {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- O acesso real precisa carregar um documento com a CSP da sessão real. */}
                 <a href="/">Voltar ao acesso real</a>
               </div>
             </>

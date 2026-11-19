@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Map as LMap } from 'leaflet';
 import { statusLabel, type Delivery } from '@/lib/types';
+import { verifiedDeliveryCoordinates } from '@/lib/driver-routes';
 import { mapTileSource } from '@/lib/map-config';
 import { isDemo } from '@/lib/demo';
 import { MapPin, LocateFixed, Layers, AlertCircle } from 'lucide-react';
@@ -11,21 +12,21 @@ export default function DeliveryMap({
   selected,
   onSelect,
   nextId,
+  centerSelected = false,
 }: {
   items: Delivery[];
   selected: string | null;
   onSelect: (id: string) => void;
   nextId?: string;
+  centerSelected?: boolean;
 }) {
   const div = useRef<HTMLDivElement>(null),
     map = useRef<LMap | null>(null);
   const [error, setError] = useState(false),
     [ready, setReady] = useState(false);
   const onSelectRef = useRef(onSelect);
-  onSelectRef.current = onSelect;
-  const visible = items.filter(
-    (d) => d.address_verified && d.lat !== null && d.lng !== null,
-  );
+  useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
+  const visible = items.filter((delivery) => verifiedDeliveryCoordinates(delivery));
   const demo = isDemo();
   const tiles = demo ? undefined : mapTileSource(process.env.NEXT_PUBLIC_MAP_TILES_URL)?.template;
   useEffect(() => {
@@ -37,6 +38,7 @@ export default function DeliveryMap({
         const instance = L.map(div.current, {
           zoomControl: true,
           attributionControl: true,
+          zoomAnimation: !centerSelected,
         }).setView([-15, -50], 4);
         map.current = instance;
         if (demo)
@@ -69,7 +71,7 @@ export default function DeliveryMap({
       map.current?.remove();
       map.current = null;
     };
-  }, [tiles, demo]);
+  }, [tiles, demo, centerSelected]);
   useEffect(() => {
     if (!ready || !map.current) return;
     let disposed = false;
@@ -93,6 +95,7 @@ export default function DeliveryMap({
         const marker = L.marker([d.lat!, d.lng!], {
           icon,
           keyboard: true,
+          zIndexOffset: centerSelected && d.id === selected ? 1000 : 0,
           title: `Parada ${d.position} · ${d.customer} · ${statusLabel[d.status]}`,
           alt: `Parada ${d.position} · ${statusLabel[d.status]}`,
         })
@@ -103,12 +106,14 @@ export default function DeliveryMap({
         marker.bindTooltip(tooltip);
         markers.push(marker);
       });
-      if (visible.length)
+      const focus = centerSelected && visible.find((delivery) => delivery.id === selected);
+      if (focus) map.current.setView([focus.lat!, focus.lng!], 15, { animate: false });
+      else if (visible.length)
         map.current.fitBounds(
           L.latLngBounds(
             visible.map((d) => [d.lat!, d.lng!] as [number, number]),
           ),
-          { padding: [50, 50], maxZoom: 15 },
+          { padding: [50, 50], maxZoom: 15, animate: !centerSelected },
         );
     });
     return () => {
@@ -116,7 +121,7 @@ export default function DeliveryMap({
       markers.forEach((m) => m.remove());
     };
     // Cada atualização usa coordenadas já conferidas; não há geocodificação externa.
-  }, [items, selected, nextId, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [items, selected, nextId, ready, centerSelected]); // eslint-disable-line react-hooks/exhaustive-deps
   function fit() {
     import('leaflet').then((L) => {
       if (map.current && visible.length)
@@ -124,7 +129,7 @@ export default function DeliveryMap({
           L.latLngBounds(
             visible.map((d) => [d.lat!, d.lng!] as [number, number]),
           ),
-          { padding: [50, 50], maxZoom: 15 },
+          { padding: [50, 50], maxZoom: 15, animate: !centerSelected },
         );
     });
   }

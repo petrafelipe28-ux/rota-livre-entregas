@@ -17,7 +17,7 @@ No ambiente Cloud desta sessão, a aplicação foi iniciada na porta 3000 e resp
 
 1. A demonstração abre como gestora Marina. Explore Visão geral, Rotas de entrega, Motoristas, Veículos e Importar entregas.
 2. Na faixa amarela, em **Testar como**, selecione **Motorista: Ana Lima**.
-3. Ana tem duas rotas liberadas. Confira os nove cartões de entrega, abra um pedido e consulte seus valores fictícios. Selecione **Abrir rota e sequência** para consultar a rota do pedido.
+3. Ana tem duas rotas liberadas. Confira os nove cartões de entrega, abra um pedido e consulte seus valores fictícios. Selecione **Ver mapa** para localizar o pedido e conferir as outras entregas da saída.
 4. Toque em um marcador numerado no mapa. No cartão de detalhes, use **Colocar como próxima**, depois **Salvar sequência**.
 5. Use **Escolher sequência** para montar a ordem completa. Selecione os marcadores/cartões e use **Escolher na sequência**. Salve antes de sair da tela.
 6. Experimente subir/descer nos cartões; no computador, teste arrastar. Recarregue a página para conferir a ordem salva neste navegador.

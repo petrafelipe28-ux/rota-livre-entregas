@@ -1,7 +1,8 @@
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
-import type { Delivery, DeliveryDeparture, DepartureRequest, Event, Profile, Route, Vehicle, Status } from './types';
+import type { Delivery, DeliveryDeparture, DepartureOrder, DepartureRequest, DriverOperationData, Event, Profile, Route, Vehicle, Status } from './types';
 import { duplicateKeys, type ImportRow } from './imports';
 import { samePlanningDay } from './driver-routes';
+import { buildDepartureGroups, departureRouteVersions, editableDepartureDeliveries } from './delivery-departures';
 
 // Exclusivo de /demo. Não cria conexão HTTP, sessão Supabase ou usuários reais.
 export const DEMO_KEY = 'rota-livre:demo:v1';
@@ -17,7 +18,12 @@ type Tables = {
   delivery_departures: DeliveryDeparture[];
   delivery_departure_requests: DepartureRequest[];
 };
-type DemoState = Tables & { schema: 1; actor: string | null };
+type DemoState = Tables & {
+  schema: 1;
+  actor: string | null;
+  departureOrders: (DepartureOrder & { driver_id: string })[];
+  cargoLimits: Record<string, { cents: number | null; version: number }>;
+};
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
 type Row = Record<string, unknown>;
 export function isDemo() {
@@ -111,6 +117,7 @@ export function seedDemo(): DemoState {
     ['Papelaria Nova Página', 'Avenida Central, 200', -23.563, -46.652],
     ['Café da Praça', 'Praça do Encontro, 15', -23.556, -46.625],
   ];
+  routes.forEach((route, index) => { route.origin_number = index + 1; });
   const deliveries: Delivery[] = routes.flatMap((r, routeIndex) =>
     samples
       .slice(0, routeIndex === 0 ? 6 : routeIndex === 3 ? 0 : 3)
@@ -129,7 +136,7 @@ export function seedDemo(): DemoState {
         invoice_series: 'DEMO',
         invoice_amount: [1250.90, 480, 0, null, 230.50, 345.25][index],
         order_amount: [1299, null, 0, null, 250.50, 360][index],
-        nfe_key: '',
+        nfe_key: index === 3 ? '' : String((routeIndex + 1) * 100 + index + 1).padStart(44, '0'),
         volumes: [3, 2, 5, 1, 4, 2][index],
         weight: [12.5, 4, 16, 2.5, 8, 6][index],
         phone: '',
@@ -163,6 +170,8 @@ export function seedDemo(): DemoState {
     vehicles,
     delivery_departures: [],
     delivery_departure_requests: [],
+    departureOrders: [],
+    cargoLimits: {},
     events: routes.map((r) => ({
       id: `demo-event-${r.id}`,
       route_id: r.id,
@@ -193,12 +202,19 @@ export class DemoStore {
             ...parsed,
             delivery_departures: Array.isArray(parsed.delivery_departures) ? parsed.delivery_departures : [],
             delivery_departure_requests: Array.isArray(parsed.delivery_departure_requests) ? parsed.delivery_departure_requests : [],
+            departureOrders: Array.isArray(parsed.departureOrders) ? parsed.departureOrders : [],
+            cargoLimits: parsed.cargoLimits ?? {},
           };
       }
     } catch {
       /* Dados locais inválidos não impedem reiniciar o cenário. */
     }
     this.state = saved ?? seedDemo();
+    let number = Math.max(0, ...this.state.routes.map((route) => route.origin_number ?? 0));
+    for (const route of this.state.routes.filter((route) => !route.origin_route_id))
+      route.origin_number ??= ++number;
+    for (const route of this.state.routes.filter((route) => route.origin_route_id))
+      route.origin_number ??= this.state.routes.find((origin) => origin.id === route.origin_route_id)?.origin_number;
   }
   private persist() {
     this.storage?.setItem(DEMO_KEY, JSON.stringify(this.state));
@@ -329,6 +345,10 @@ export class DemoStore {
     }
   }
   private mutate(name: string, a: Record<string, unknown>): unknown {
+    if (name === 'get_departure_orders') return this.getDepartureOrders();
+    if (name === 'save_departure_order') return this.saveDepartureOrder(a);
+    if (name === 'get_driver_operation') return this.getDriverOperation(String(a.p_driver));
+    if (name === 'set_driver_cargo_limit') return this.setDriverCargoLimit(a);
     if (name === 'request_delivery_departure') return this.requestDeparture(a);
     if (name === 'review_delivery_departure') return this.reviewDeparture(a);
     if (name === 'release_delivery_departure') return this.releaseDeparture(a);
@@ -351,6 +371,7 @@ export class DemoStore {
         released: false,
         state: 'planned',
         version: 1,
+        origin_number: Math.max(0, ...this.state.routes.map((route) => route.origin_number ?? 0)) + 1,
       });
       this.event(id, 'route_created');
       return id;
@@ -627,6 +648,96 @@ export class DemoStore {
       this.event(route.id, 'departure_released', { departure: wave.id, number: wave.number });
     }
   }
+  private getDepartureOrders(): DepartureOrder[] {
+    const actor = this.state.profiles.find((person) => person.id === this.state.actor && person.active && person.role === 'driver');
+    if (!actor) return [];
+    return this.departureOrdersFor(actor.id);
+  }
+  private departureOrdersFor(driver: string): DepartureOrder[] {
+    const routes = new Map(this.state.routes.filter((route) => route.driver_id === driver).map((route) => [route.id, route]));
+    const deliveries = new Map(this.select('deliveries').map((delivery) => [delivery.id, routes.get(String(delivery.route_id))]));
+    return this.state.departureOrders.filter((order) => order.driver_id === driver).map((order) => ({
+      planned_date: order.planned_date,
+      departure_id: order.departure_id,
+      delivery_ids: order.delivery_ids.filter((id) => {
+        const route = deliveries.get(id);
+        return route && route.planned_date === order.planned_date && (route.departure_id ?? null) === order.departure_id;
+      }),
+    }));
+  }
+  private getDriverOperation(driver: string): DriverOperationData {
+    this.manager();
+    if (!this.state.profiles.some((profile) => profile.id === driver && profile.role === 'driver'))
+      throw new Error('Motorista não encontrado.');
+    const limit = this.state.cargoLimits[driver];
+    const routes = this.state.routes.filter((route) => route.driver_id === driver);
+    const byRoute = new Map(routes.map((route) => [route.id, route]));
+    const deliveries = this.state.deliveries.filter((delivery) => byRoute.has(delivery.route_id));
+    return {
+      routes: structuredClone(routes),
+      deliveries: structuredClone(deliveries),
+      visible_delivery_ids: deliveries.filter((item) => {
+        const route = byRoute.get(item.route_id)!;
+        return route.released || route.departure_id || approvedDemoDeliveries.has(item.id);
+      }).map((item) => item.id),
+      departures: structuredClone(this.state.delivery_departures.filter((departure) => departure.driver_id === driver)),
+      orders: this.departureOrdersFor(driver).map((order) => ({ ...order, source: 'manual' })),
+      limit_cents: limit?.cents ?? null,
+      limit_version: limit?.version ?? 0,
+    };
+  }
+  private setDriverCargoLimit(args: Row) {
+    const driver = String(args.p_driver);
+    const current = this.getDriverOperation(driver);
+    if (args.p_version !== current.limit_version) throw new Error('O limite foi alterado. Atualize antes de salvar.');
+    const cents = args.p_limit_cents === null ? null : Number(args.p_limit_cents);
+    if (cents !== null && (!Number.isSafeInteger(cents) || cents < 0 || cents > 999999999999999))
+      throw new Error('Confira o limite financeiro.');
+    this.state.cargoLimits[driver] = { cents, version: current.limit_version + 1 };
+  }
+  private saveDepartureOrder(args: Row) {
+    const actor = this.state.profiles.find((person) => person.id === this.state.actor && person.active && person.role === 'driver');
+    if (!actor) throw new Error('Operação exclusiva do motorista responsável.');
+    const routes = this.select('routes') as unknown as Route[];
+    const deliveries = this.select('deliveries') as unknown as Delivery[];
+    const waves = this.select('delivery_departures') as unknown as DeliveryDeparture[];
+    const group = buildDepartureGroups(routes, deliveries, waves, actor.id, this.getDepartureOrders())
+      .find((value) => value.date === args.p_date && (value.plan?.id ?? null) === args.p_departure);
+    if (!group) throw new Error('Saída não autorizada ou sem entregas.');
+    const versions = departureRouteVersions(group.entries);
+    const expected = args.p_versions as Record<string, unknown> | undefined;
+    if (!expected || Object.keys(versions).length !== Object.keys(expected).length ||
+      Object.entries(versions).some(([route, version]) => expected[route] !== version))
+      throw new Error('A saída foi alterada. Atualize antes de salvar a ordem.');
+    const current = group.entries.map(({ delivery }) => delivery.id);
+    const ids = args.p_ids as string[];
+    if (!Array.isArray(ids) || ids.length !== current.length || new Set(ids).size !== current.length ||
+      current.some((id) => !ids.includes(id))) throw new Error('Envie a sequência completa da saída.');
+    const editable = editableDepartureDeliveries(group.entries);
+    if (current.some((id, index) => !editable.has(id) && ids[index] !== id))
+      throw new Error('Entregas de rotas iniciadas, retidas ou encerradas mantêm a posição.');
+    if (current.every((id, index) => id === ids[index])) return;
+    const byId = new Map(this.state.deliveries.map((delivery) => [delivery.id, delivery]));
+    const local = new Map<string, string[]>();
+    for (const id of ids) {
+      if (!editable.has(id)) continue;
+      const stop = byId.get(id)!;
+      const sequence = local.get(stop.route_id) ?? [];
+      sequence.push(id);
+      stop.position = sequence.length;
+      local.set(stop.route_id, sequence);
+    }
+    for (const route of this.state.routes) {
+      const sequence = local.get(route.id);
+      if (!sequence) continue;
+      route.version++;
+      this.event(route.id, 'departure_sequence_saved', { sequence, departure_id: args.p_departure });
+    }
+    const order = { driver_id: actor.id, planned_date: group.date, departure_id: group.plan?.id ?? null, delivery_ids: ids };
+    this.state.departureOrders = this.state.departureOrders.filter((value) => value.driver_id !== actor.id ||
+      value.planned_date !== group.date || value.departure_id !== order.departure_id);
+    this.state.departureOrders.push(order);
+  }
   private event(
     route_id: string,
     kind: string,
@@ -660,7 +771,7 @@ class DemoQuery implements PromiseLike<{
     private store: DemoStore,
     private table: keyof Tables,
   ) {}
-  select(_columns = '*') {
+  select() {
     return this;
   }
   eq(key: string, value: unknown) {

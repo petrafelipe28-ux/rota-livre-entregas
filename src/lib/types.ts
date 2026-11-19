@@ -15,6 +15,22 @@ export type Route = {
   version: number;
   departure_id?: string | null;
   origin_route_id?: string | null;
+  origin_number?: number;
+};
+export type DepartureOrder = {
+  planned_date: string;
+  departure_id: string | null;
+  delivery_ids: string[];
+  source?: 'manual' | 'optimized';
+};
+export type DriverOperationData = {
+  routes: Route[];
+  deliveries: Delivery[];
+  visible_delivery_ids: string[];
+  departures: DeliveryDeparture[];
+  orders: DepartureOrder[];
+  limit_cents: number | null;
+  limit_version: number;
 };
 export type DeliveryDeparture = {
   id: string;
@@ -109,4 +125,5 @@ export const eventLabel: Record<string, string> = {
   departure_rejected: 'Mudança de saída rejeitada',
   departure_received: 'Entrega incluída na saída',
   departure_released: 'Saída liberada pelo gestor',
+  departure_sequence_saved: 'Sequência da saída salva',
 };

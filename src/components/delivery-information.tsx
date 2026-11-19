@@ -1,12 +1,12 @@
 import type { Delivery } from '@/lib/types';
-import { displayBrl } from '@/lib/delivery-display';
+import { displayBrl, displayCep } from '@/lib/delivery-display';
 import { DeliveryStatus } from './ui';
 
 export default function DeliveryInformation({ delivery }: { delivery: Delivery }) {
   return (
     <div className="delivery-information">
       <p className="delivery-address">{delivery.address}</p>
-      <p>{delivery.district || 'Bairro não informado'} · {delivery.city}/{delivery.state} · {delivery.postal_code ? `CEP ${delivery.postal_code.replace(/^(\d{5})(\d{3})$/, '$1-$2')}` : 'CEP não informado'}</p>
+      <p>{delivery.district || 'Bairro não informado'} · {delivery.city}/{delivery.state} · {displayCep(delivery.postal_code)}</p>
       <dl>
         <div><dt>Pedido</dt><dd>{delivery.order_number || '—'}</dd></div>
         <div><dt>NF</dt><dd>{delivery.invoice_number || '—'}</dd></div>

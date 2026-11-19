@@ -39,7 +39,10 @@ export default function CoveragePanel({ drivers }: { drivers: Profile[] }) {
       setLoading(false);
     }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
   function edit(rule: Coverage | 'new') {
     setFormError('');
     setEditing(rule);

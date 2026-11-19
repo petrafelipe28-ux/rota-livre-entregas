@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import {
   LayoutDashboard,
@@ -13,7 +13,6 @@ import {
   Plus,
   ArrowUpRight,
   ChevronRight,
-  MapPin,
   Package,
   CheckCircle2,
   AlertTriangle,
@@ -32,14 +31,17 @@ import {
 import type { User as AuthUser } from '@supabase/supabase-js';
 import { allRows, configured, db, rpc } from '@/lib/supabase';
 import { demoStore, DEMO_MANAGER } from '@/lib/demo';
-import type { Profile, Route, Delivery, Vehicle, Status } from '@/lib/types';
+import type { Profile, Route, Delivery, DepartureOrder, Vehicle } from '@/lib/types';
 import { statusLabel, routeLabel } from '@/lib/types';
 import { downloadDeliveries, exportRows } from '@/lib/delivery-export';
 import { driverRoutes } from '@/lib/driver-routes';
+import { operationDrivers } from '@/lib/driver-operation';
+import { buildDepartureGroups, departureLabel, departureMapItems, routeOriginLabels, type DepartureEntry, type DepartureGroup } from '@/lib/delivery-departures';
 import Auth from './auth';
 import RoutePanel from './route-panel';
 import DeliveryOperations from './delivery-operations';
 import DeliveryDepartures from './delivery-departures';
+import DriverOperation, { DriverCards } from './driver-operation';
 import { Logo, Modal, Field, Empty, Busy, DeliveryStatus } from './ui';
 const DeliveryMap = dynamic(() => import('./delivery-map'), { ssr: false });
 type Page =
@@ -62,6 +64,14 @@ const navItems: {
   { id: 'vehicles', label: 'Veículos', icon: Truck, manager: true },
   { id: 'departures', label: 'Saídas e solicitações', icon: Package, manager: true },
 ];
+function subscribeOnline(update: () => void) {
+  window.addEventListener('online', update);
+  window.addEventListener('offline', update);
+  return () => {
+    window.removeEventListener('online', update);
+    window.removeEventListener('offline', update);
+  };
+}
 export default function Workspace({ demo = false }: { demo?: boolean }) {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null),
     [authReady, setAuthReady] = useState(!configured() && !demo),
@@ -75,8 +85,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     [loading, setLoading] = useState(true),
     [loadError, setLoadError] = useState(''),
     [busy, setBusy] = useState(false),
-    [menu, setMenu] = useState(false),
-    [online, setOnline] = useState(true);
+    [menu, setMenu] = useState(false);
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   const [toast, setToast] = useState<{
       message: string;
       error: boolean;
@@ -90,6 +100,11 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   const [dirty, setDirty] = useState(false);
   const [discardRevision, setDiscardRevision] = useState(0);
   const [driverDeliveryId, setDriverDeliveryId] = useState<string>();
+  const [operationDriverId, setOperationDriverId] = useState<string | null>(null);
+  const [driverDeparture, setDriverDeparture] = useState<Pick<DepartureGroup, 'date' | 'plan' | 'number'> | null>(null);
+  const [departureOrders, setDepartureOrders] = useState<DepartureOrder[] | null>(null);
+  const cardScroll = useRef(0);
+  const returnScroll = useRef<number | null>(null);
   const currentAuthId = useRef<string | null>(null);
   const clearOperation = useCallback(() => {
     setProfile(null);
@@ -98,7 +113,10 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     setDrivers([]);
     setVehicles([]);
     setRouteId(null);
+    setOperationDriverId(null);
     setDriverDeliveryId(undefined);
+    setDriverDeparture(null);
+    setDepartureOrders(null);
     setModal(null);
     setDirty(false);
   }, []);
@@ -114,9 +132,6 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     setDiscardRevision((v) => v + 1);
     return true;
   }
-  function chooseRoute(id: string) {
-    if (id !== routeId && discardAllowed()) setRouteId(id);
-  }
   const notify = useCallback(
     (message: string, error = false) => setToast({ message, error }),
     [],
@@ -125,6 +140,13 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     if (!configured() && !demo) return;
     let active = true;
     const accept = (user: AuthUser | null) => {
+      if (!active) return;
+      if (currentAuthId.current !== (user?.id ?? null)) {
+        clearOperation();
+        setLoadError('');
+        setLoading(!!user);
+        if (user) setPage(demo && user.id === DEMO_MANAGER ? 'overview' : 'routes');
+      }
       currentAuthId.current = user?.id ?? null;
       setAuthUser((current) => (current?.id === user?.id ? current : user));
       setAuthReady(true);
@@ -143,18 +165,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       active = false;
       subscription.unsubscribe();
     };
-  }, [demo]);
-  useEffect(() => {
-    setOnline(navigator.onLine);
-    const yes = () => setOnline(true),
-      no = () => setOnline(false);
-    window.addEventListener('online', yes);
-    window.addEventListener('offline', no);
-    return () => {
-      window.removeEventListener('online', yes);
-      window.removeEventListener('offline', no);
-    };
-  }, []);
+  }, [demo, clearOperation]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 6500);
@@ -178,11 +189,12 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
         throw new Error(
           'Seu acesso foi desativado. Entre em contato com o gestor.',
         );
-      const [r, d, v, people] = await Promise.all([
+      const [r, d, v, people, orders] = await Promise.all([
         allRows<Route>('routes', 'planned_date'),
         allRows<Delivery>('deliveries', 'id'),
         allRows<Vehicle>('vehicles'),
         p.role === 'manager' ? allRows<Profile>('profiles') : Promise.resolve([p]),
+        p.role === 'driver' ? db().rpc('get_departure_orders') : Promise.resolve(null),
       ]);
       if (currentAuthId.current !== authUser.id) return;
       setProfile(p);
@@ -190,13 +202,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       setDeliveries(d);
       setVehicles(v);
       setDrivers(people);
-      setRouteId((current) =>
-        r.some((x) => x.id === current)
-          ? current
-          : p.role === 'manager'
-            ? (r.find((x) => x.state === 'in_progress')?.id ?? r[0]?.id ?? null)
-            : null,
-      );
+      setDepartureOrders(orders && !orders.error ? orders.data ?? [] : null);
+      setRouteId((current) => r.some((route) => route.id === current) ? current : null);
     } catch (e) {
       if (currentAuthId.current === authUser.id) {
         clearOperation();
@@ -207,22 +214,32 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     }
   }, [authUser, clearOperation]);
   useEffect(() => {
-    clearOperation();
-    if (authUser) {
-      setPage(demo && authUser.id === DEMO_MANAGER ? 'overview' : 'routes');
-      setLoading(true);
-      void refresh();
-    } else {
-      setLoadError('');
-      setLoading(false);
-    }
-  }, [authUser, refresh, demo, clearOperation]);
+    if (!authUser) return;
+    const timer = window.setTimeout(() => void refresh(), 0);
+    return () => window.clearTimeout(timer);
+  }, [authUser, refresh]);
   const selected = routes.find((r) => r.id === routeId);
   const driverEntries = useMemo(
     () => profile?.role === 'driver' ? driverRoutes(routes, deliveries, profile.id) : [],
     [routes, deliveries, profile],
   );
   const openedDriverRoute = driverEntries.find((entry) => entry.route.id === routeId);
+  const originLabels = useMemo(() => routeOriginLabels(routes), [routes]);
+  const driverMapItems = useMemo(() => {
+    if (!driverDeparture || profile?.role !== 'driver') return [];
+    const group = buildDepartureGroups(routes, deliveries, driverDeparture.plan ? [driverDeparture.plan] : [],
+      profile.id, departureOrders ?? []).find((entry) => entry.date === driverDeparture.date && entry.plan?.id === driverDeparture.plan?.id);
+    return group ? departureMapItems(group) : [];
+  }, [routes, deliveries, driverDeparture, departureOrders, profile]);
+  useEffect(() => {
+    if (routeId || page !== 'routes' || returnScroll.current === null) return;
+    const top = returnScroll.current;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo(0, top);
+      returnScroll.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [routeId, page]);
   const routeDeliveries = useMemo(
     () =>
       deliveries
@@ -257,6 +274,16 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       visibleRoutes.some((r) => r.id === d.route_id) &&
       (reportStatus === 'all' || d.status === reportStatus),
   );
+  const driverSummaries = useMemo(() => {
+    if (profile?.role !== 'manager' || page !== 'routes' || operationDriverId || selected) return [];
+    const visibleDriverIds = new Set(visibleRoutes.map((route) => route.driver_id));
+    const query = search.trim().toLocaleLowerCase('pt-BR');
+    const summaries = operationDrivers(drivers, routes, deliveries, date);
+    if (!query && !date && filter === 'all') return summaries;
+    return summaries.filter(({ person }) => visibleDriverIds.has(person.id) ||
+      (query && !date && filter === 'all' && person.name.toLocaleLowerCase('pt-BR').includes(query)));
+  }, [profile?.role, page, operationDriverId, selected, visibleRoutes, search, drivers, routes, deliveries, date, filter]);
+  const operationDriver = drivers.find((driver) => driver.id === operationDriverId && driver.active && driver.role === 'driver');
   async function logout() {
     if (!discardAllowed()) return;
     await db().auth.signOut();
@@ -432,24 +459,61 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           ? 'Rotas dos motoristas'
           : 'Seu caminho.'
         : names[page];
-  function changePage(p: Page) {
+  function changePage(p: Page, originalRouteId?: string) {
     if (!discardAllowed()) return;
     setPage(p);
     setMenu(false);
     setSearch('');
     setFilter('all');
     setDate('');
-    if (!manager && p === 'routes') setRouteId(null);
+    if (manager || p === 'routes') {
+      if (!manager && routeId) returnScroll.current = cardScroll.current;
+      setRouteId(originalRouteId ?? null);
+      setOperationDriverId(null);
+      setDriverDeparture(null);
+    }
+    if (originalRouteId) window.scrollTo(0, 0);
   }
-  function openDriverRoute(id: string, deliveryId: string) {
-    setDriverDeliveryId(deliveryId);
-    setRouteId(id);
+  function openOperationDriver(id: string) {
+    if (!discardAllowed()) return;
+    setRouteId(null);
+    setOperationDriverId(id);
+    window.scrollTo(0, 0);
+  }
+  function openOperationRoute(route: Route) {
+    if (!discardAllowed()) return;
+    setRouteId(route.id);
+    void refresh();
+    window.scrollTo(0, 0);
+  }
+  function closeOperationDetail() {
+    if (!discardAllowed()) return;
+    if (selected) setRouteId(null);
+    else setOperationDriverId(null);
+    window.scrollTo(0, 0);
+  }
+  function openDriverRoute({ delivery, route }: DepartureEntry, group: DepartureGroup) {
+    if (!route.released || route.driver_id !== profile?.id || !discardAllowed()) return;
+    cardScroll.current = window.scrollY;
+    setDriverDeparture({ date: group.date, plan: group.plan, number: group.number });
+    setDriverDeliveryId(delivery.id);
+    setRouteId(route.id);
+    window.scrollTo(0, 0);
+  }
+  function focusDriverMapStop(id: string) {
+    const item = driverMapItems.find((delivery) => delivery.id === id);
+    if (!item || !discardAllowed()) return;
+    setDriverDeliveryId(id);
+    setRouteId(item.route_id);
   }
   function closeDriverRoute() {
     if (!discardAllowed()) return;
+    returnScroll.current = cardScroll.current;
     setRouteId(null);
+    setDriverDeparture(null);
   }
   const reviewingDriverRoute = page === 'routes' && !manager && !!openedDriverRoute;
+  const reviewingOperation = page === 'routes' && manager && !!(operationDriver || selected);
   return (
     <div className={'app-shell ' + (demo ? 'demo-shell' : '')}>
       {demo && (
@@ -508,6 +572,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             >
               Demo × banco real
             </a>
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- O acesso real precisa carregar um documento com a CSP da sessão real. */}
             <a className="demo-exit" href="/">
               Acesso real
             </a>
@@ -616,7 +681,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               alterações precisam de conexão para serem salvas.
             </div>
           )}
-          {!reviewingDriverRoute && <div className="page-heading">
+          {!reviewingDriverRoute && !reviewingOperation && <div className="page-heading">
             <div>
               {manager && <span className="eyebrow">CONTROLE COM CLAREZA</span>}
               <h1>{title}</h1>
@@ -654,7 +719,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               )}
             </div>
           </div>}
-          {manager && ['overview', 'routes'].includes(page) && (
+          {manager && ['overview', 'routes'].includes(page) && !reviewingOperation && (
             <div className="filterbar">
               <label className="search-field">
                 <Search size={18} />
@@ -790,10 +855,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                         <button
                           key={r.id}
                           className="overview-route"
-                          onClick={() => {
-                            setRouteId(r.id);
-                            changePage('routes');
-                          }}
+                          onClick={() => changePage('routes', r.id)}
                         >
                           <span className="route-icon">
                             <RouteIcon size={22} />
@@ -827,10 +889,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                     selected={null}
                     onSelect={(id) => {
                       const d = deliveries.find((x) => x.id === id);
-                      if (d) {
-                        setRouteId(d.route_id);
-                        changePage('routes');
-                      }
+                      if (d) changePage('routes', d.route_id);
                     }}
                   />
                 </div>
@@ -916,19 +975,27 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             </>
           )}
           {page === 'routes' && !manager && (
-            openedDriverRoute ? (
+            <>
+              <div hidden={!!openedDriverRoute}>
+                <DeliveryDepartures profile={profile} people={drivers} routes={routes} deliveries={deliveries}
+                  onRefresh={refresh} onOpenRoute={openDriverRoute} active={!openedDriverRoute}
+                  orders={departureOrders} onDirtyChange={setDirty} discardRevision={discardRevision} />
+              </div>
+              {openedDriverRoute && (
               <section className="driver-route-review" aria-label={`Conferência da ${openedDriverRoute.label}`}>
                 <button type="button" className="btn secondary driver-route-back" onClick={() => closeDriverRoute()}>
-                  <ArrowLeft size={17} aria-hidden="true" /> Voltar às entregas
+                  <ArrowLeft size={17} aria-hidden="true" /> Voltar às minhas entregas
                 </button>
                 <RoutePanel
                   key={openedDriverRoute.route.id}
                   route={openedDriverRoute.route}
                   items={openedDriverRoute.deliveries}
-                  displayLabel={openedDriverRoute.route.departure_id ? openedDriverRoute.route.name : openedDriverRoute.label}
+                  displayLabel={originLabels.get(openedDriverRoute.route.id) ?? openedDriverRoute.label}
                   initialDeliveryId={driverDeliveryId}
                   startBlocked={driverEntries.some(({ route }) => route.id !== routeId && route.state === 'in_progress')}
-                  onShowAllRoutes={closeDriverRoute}
+                  departureMap={driverDeparture ? {
+                    items: driverMapItems, label: departureLabel(driverDeparture.number), select: focusDriverMapStop, back: closeDriverRoute,
+                  } : undefined}
                   profile={profile}
                   drivers={drivers}
                   vehicles={vehicles}
@@ -937,103 +1004,26 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   onDirtyChange={setDirty}
                 />
               </section>
-            ) : (
-              <DeliveryDepartures profile={profile} people={drivers} routes={routes} deliveries={deliveries}
-                onRefresh={refresh} onOpenRoute={openDriverRoute} />
-            )
+              )}
+            </>
           )}
           {page === 'departures' && manager && (
             <DeliveryDepartures profile={profile} people={drivers} routes={routes} deliveries={deliveries} onRefresh={refresh} />
           )}
           {page === 'routes' && manager && (
             <>
-              {visibleRoutes.length > 0 ? (
-                <>
-                  <div className="section-label">
-                    <h2>Rotas da operação</h2>
-                    <span>{visibleRoutes.length} disponível(is)</span>
-                  </div>
-                  <div className="route-picker">
-                    {visibleRoutes.map((r) => {
-                      const count = deliveries.filter(
-                        (d) => d.route_id === r.id,
-                      ).length;
-                      return (
-                        <button
-                          key={r.id}
-                          className={
-                            'route-option ' +
-                            (r.id === routeId ? 'selected' : '')
-                          }
-                          onClick={() => chooseRoute(r.id)}
-                        >
-                          <span className="route-option-head">
-                            <span className="route-icon">
-                              <RouteIcon size={20} />
-                            </span>
-                            <span className={'badge ' + r.state}>
-                              {r.released
-                                ? routeLabel[r.state]
-                                : 'Não liberada'}
-                            </span>
-                            {r.id === routeId && <CheckCircle2 size={18} />}
-                          </span>
-                          <strong>{r.name}{r.departure_id ? ' · Saída programada' : ''}</strong>
-                          <small>
-                            <MapPin size={13} />
-                            {r.region || 'Região não informada'}
-                          </small>
-                          <div>
-                            <span>{count} entregas</span>
-                            <span>
-                              {drivers.find((d) => d.id === r.driver_id)?.name}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {selected &&
-                    visibleRoutes.some((r) => r.id === selected.id) && (
-                      <RoutePanel
-                        key={`${selected.id}-${discardRevision}`}
-                        route={selected}
-                        items={routeDeliveries}
-                        profile={profile}
-                        drivers={drivers}
-                        vehicles={vehicles}
-                        planning={{ routes, deliveries }}
-                        onRefresh={refresh}
-                        notify={notify}
-                        onDirtyChange={setDirty}
-                      />
-                    )}
-                </>
-              ) : (
-                <Empty
-                  title={
-                    routes.length
-                      ? 'Nenhuma rota para estes filtros'
-                      : 'Vamos criar sua primeira rota?'
-                  }
-                  text={
-                    routes.length
-                      ? 'Ajuste a busca ou os filtros para visualizar outras rotas.'
-                      : 'Cadastre um motorista, crie a rota e importe as entregas. O motorista escolhe a sequência.'
-                  }
-                  action={
-                    !routes.length ? (
-                      <button
-                        className="btn primary"
-                        onClick={() => openModal('route')}
-                      >
-                        <Plus size={18} />
-                        Nova rota
-                      </button>
-                    ) : undefined
-                  }
-                />
-              )}
+              {!selected && !operationDriver && <DriverCards summaries={driverSummaries} open={openOperationDriver} />}
+              {operationDriver &&
+                <DriverOperation key={operationDriver.id} driver={operationDriver} routes={routes} deliveries={deliveries}
+                  date={date} active={!selected} back={closeOperationDetail} openRoute={openOperationRoute} refresh={refresh} />}
+              {selected && <section aria-label="Consulta da rota vinculada">
+                <button type="button" className="btn secondary driver-route-back" onClick={closeOperationDetail}>
+                  <ArrowLeft size={17} aria-hidden="true" /> {operationDriver ? 'Voltar ao mapa do motorista' : 'Voltar aos motoristas'}
+                </button>
+                <RoutePanel key={`${selected.id}-${discardRevision}`} route={selected} items={routeDeliveries}
+                  profile={profile} drivers={drivers} vehicles={vehicles} planning={{ routes, deliveries }}
+                  onRefresh={refresh} notify={notify} onDirtyChange={setDirty} />
+              </section>}
             </>
           )}
           {page === 'import' && manager && (

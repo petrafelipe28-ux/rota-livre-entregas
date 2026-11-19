@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildDepartureGroups, matchesDelivery } from '../src/lib/delivery-departures';
+import {
+  buildDepartureGroups, departureMapItems, departureRouteVersions, editableDepartureDeliveries,
+  matchesDelivery, moveDepartureDelivery, routeOriginLabels,
+} from '../src/lib/delivery-departures';
+import { verifiedDeliveryCoordinates } from '../src/lib/driver-routes';
 import { DEMO_MANAGER, DemoStore, seedDemo } from '../src/lib/demo';
-import type { Delivery, DeliveryDeparture, Route } from '../src/lib/types';
+import type { Delivery, DeliveryDeparture, DepartureOrder, Route } from '../src/lib/types';
 
 const ana = 'demo-driver-ana';
 const other = 'demo-driver-bruno';
@@ -56,6 +60,7 @@ test('solicitação, aprovação, nova saída e liberação continuam após relo
   assert.equal(delivery.id, deliveryId);
   assert.equal(delivery.status, 'pending');
   assert.equal(route.origin_route_id, 'demo-route-centro');
+  assert.equal(routeOriginLabels([route]).get(route.id), 'ROTA 1');
   assert.equal(loaded.select('delivery_departure_requests')[0].status, 'approved');
   assert.throws(() => loaded.rpc('start_route', { p_route: route.id, p_version: route.version }), /autoriz|indisponível/i);
   loaded.choose(other);
@@ -68,4 +73,48 @@ test('solicitação, aprovação, nova saída e liberação continuam após relo
   assert.ok(released.plan?.released_at);
   loaded.rpc('start_route', { p_route: route.id, p_version: released.entries[0].route.version });
   assert.equal(groups()[1].future, false);
+});
+
+test('a sequência entre rotas é persistida e projetada com as mesmas posições que o mapa', () => {
+  const store = new Map<string, string>();
+  const memory = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); } };
+  let demo = new DemoStore(memory);
+  demo.choose(ana);
+  const read = () => buildDepartureGroups(demo.select('routes') as unknown as Route[],
+    demo.select('deliveries') as unknown as Delivery[], demo.select('delivery_departures') as unknown as DeliveryDeparture[],
+    ana, demo.rpc('get_departure_orders', {}) as DepartureOrder[])[0];
+  const group = read();
+  const ids = group.entries.map((entry) => entry.delivery.id);
+  const order = moveDepartureDelivery(ids, ids[6], ids[0], editableDepartureDeliveries(group.entries));
+  const args = { p_date: group.date, p_departure: null, p_versions: departureRouteVersions(group.entries), p_ids: order };
+  assert.throws(() => demo.rpc('save_departure_order', { ...args, p_ids: order.slice(0, 4) }), /sequência completa/);
+  demo.rpc('save_departure_order', args);
+  assert.throws(() => demo.rpc('save_departure_order', args), /saída foi alterada/i);
+  demo = new DemoStore(memory);
+  const reloaded = read();
+  assert.deepEqual(reloaded.entries.map((entry) => entry.delivery.id), order);
+  const map = departureMapItems(reloaded);
+  assert.deepEqual(map.map((delivery) => delivery.id), order);
+  assert.deepEqual(map.map((delivery) => delivery.position), order.map((_, index) => index + 1));
+  assert.equal(new Set(map.map((item) => item.route_id)).size, 2);
+  demo.choose(other);
+  assert.deepEqual(demo.rpc('get_departure_orders', {}), []);
+  assert.throws(() => demo.rpc('save_departure_order', args), /alterada|autorizada/);
+});
+
+test('a ordem mantém posições fixas e o mapa usa somente rotas liberadas e coordenadas válidas', () => {
+  const { routes, deliveries } = seedDemo();
+  const center = routes.find((route) => route.id === 'demo-route-centro')!;
+  center.released = false;
+  const group = buildDepartureGroups(routes, deliveries, [], ana)[0];
+  const editable = editableDepartureDeliveries(group.entries);
+  const ids = group.entries.map(({ delivery }) => delivery.id);
+  assert.deepEqual(moveDepartureDelivery(ids, ids[7], ids[6], editable).slice(0, 6), ids.slice(0, 6));
+  assert.deepEqual(moveDepartureDelivery(ids, ids[7], ids[0], editable), ids);
+  const map = departureMapItems(group);
+  assert.equal(map.length, 3);
+  assert.equal(map[0].position, 7);
+  assert.equal(verifiedDeliveryCoordinates({ ...map[0], address_verified: false }), null);
+  assert.equal(verifiedDeliveryCoordinates({ ...map[0], lat: 91 }), null);
+  assert.ok(verifiedDeliveryCoordinates(map[0]));
 });
