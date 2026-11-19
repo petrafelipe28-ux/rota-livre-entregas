@@ -1,17 +1,21 @@
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
-import type { Delivery, Event, Profile, Route, Vehicle, Status } from './types';
+import type { Delivery, DeliveryDeparture, DepartureRequest, Event, Profile, Route, Vehicle, Status } from './types';
 import { duplicateKeys, type ImportRow } from './imports';
 import { samePlanningDay } from './driver-routes';
 
 // Exclusivo de /demo. Não cria conexão HTTP, sessão Supabase ou usuários reais.
 export const DEMO_KEY = 'rota-livre:demo:v1';
 export const DEMO_MANAGER = 'demo-manager';
+// Pedidos fictícios de um lote aprovado. Mantêm leitura se a rota Centro for retida.
+const approvedDemoDeliveries = new Set(Array.from({ length: 6 }, (_, index) => `demo-stop-0-${index}`));
 type Tables = {
   profiles: Profile[];
   routes: Route[];
   deliveries: Delivery[];
   vehicles: Vehicle[];
   events: Event[];
+  delivery_departures: DeliveryDeparture[];
+  delivery_departure_requests: DepartureRequest[];
 };
 type DemoState = Tables & { schema: 1; actor: string | null };
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
@@ -157,6 +161,8 @@ export function seedDemo(): DemoState {
     routes,
     deliveries,
     vehicles,
+    delivery_departures: [],
+    delivery_departure_requests: [],
     events: routes.map((r) => ({
       id: `demo-event-${r.id}`,
       route_id: r.id,
@@ -183,7 +189,11 @@ export class DemoStore {
             (k) => Array.isArray(parsed[k]),
           )
         )
-          saved = parsed;
+          saved = {
+            ...parsed,
+            delivery_departures: Array.isArray(parsed.delivery_departures) ? parsed.delivery_departures : [],
+            delivery_departure_requests: Array.isArray(parsed.delivery_departure_requests) ? parsed.delivery_departure_requests : [],
+          };
       }
     } catch {
       /* Dados locais inválidos não impedem reiniciar o cenário. */
@@ -248,23 +258,32 @@ export class DemoStore {
     );
   }
   select(table: keyof Tables): Row[] {
-    const manager = this.state.profiles.some(
-      (p) => p.id === this.state.actor && p.active && p.role === 'manager',
-    );
+    const actor = this.state.profiles.find((p) => p.id === this.state.actor && p.active);
+    const manager = actor?.role === 'manager';
     const ids = new Set(
       this.state.routes.filter((r) => this.allowed(r)).map((r) => r.id),
     );
+    if (table === 'delivery_departures' || table === 'delivery_departure_requests') {
+      return structuredClone(this.state[table].filter((item) => manager || actor?.id === item.driver_id)) as Row[];
+    }
+    const ownRoutes = new Set(this.state.routes.filter((route) => route.driver_id === actor?.id).map((route) => route.id));
+    const futureRoutes = new Set(this.state.routes.filter((route) => route.departure_id && ownRoutes.has(route.id)).map((route) => route.id));
+    const approvedRoutes = new Set(this.state.deliveries.filter((item) =>
+      approvedDemoDeliveries.has(item.id) && ownRoutes.has(item.route_id),
+    ).map((item) => item.route_id));
     const rows = this.state[table].filter((item) =>
       table === 'profiles'
         ? manager || item.id === this.state.actor
         : table === 'routes'
-          ? ids.has(item.id)
+          ? ids.has(item.id) || futureRoutes.has(item.id) || approvedRoutes.has(item.id)
           : table === 'vehicles'
             ? manager ||
               this.state.routes.some(
                 (r) => ids.has(r.id) && r.vehicle_id === item.id,
               )
-            : ids.has((item as Delivery | Event).route_id),
+            : ids.has((item as Delivery | Event).route_id) ||
+              (table === 'deliveries' && (futureRoutes.has((item as Delivery).route_id) ||
+                (approvedDemoDeliveries.has(item.id) && ownRoutes.has((item as Delivery).route_id)))),
     );
     return structuredClone(rows) as unknown as Row[];
   }
@@ -310,6 +329,9 @@ export class DemoStore {
     }
   }
   private mutate(name: string, a: Record<string, unknown>): unknown {
+    if (name === 'request_delivery_departure') return this.requestDeparture(a);
+    if (name === 'review_delivery_departure') return this.reviewDeparture(a);
+    if (name === 'release_delivery_departure') return this.releaseDeparture(a);
     if (name === 'create_route') {
       this.manager();
       if (
@@ -400,6 +422,7 @@ export class DemoStore {
       this.manager();
       if (route.state !== 'planned')
         throw new Error('Somente rotas planejadas podem ser redistribuídas.');
+      if (route.departure_id) throw new Error('Libere a saída na área Saídas e solicitações.');
       if (
         !this.state.profiles.some(
           (p) => p.id === a.p_driver && p.role === 'driver' && p.active,
@@ -476,7 +499,7 @@ export class DemoStore {
       this.event(route.id, 'address_verified', {}, delivery.id);
     } else if (name === 'import_deliveries') {
       this.manager();
-      if (route.state !== 'planned')
+      if (route.state !== 'planned' || route.departure_id)
         throw new Error('Importe antes de iniciar a rota.');
       const rows = a.p_rows as ImportRow[];
       if (!Array.isArray(rows) || !rows.length || rows.length > 1000)
@@ -504,6 +527,105 @@ export class DemoStore {
     } else throw new Error('Operação indisponível na demonstração.');
     route.version++;
     return route.version;
+  }
+  private requestDeparture(args: Row) {
+    const actor = this.state.profiles.find((p) => p.id === this.state.actor && p.active);
+    const delivery = this.state.deliveries.find((item) => item.id === args.p_delivery);
+    const route = this.state.routes.find((item) => item.id === delivery?.route_id);
+    if (!actor || !delivery || !route || (!this.allowed(route) &&
+      !(route.driver_id === actor.id && !route.departure_id && approvedDemoDeliveries.has(delivery.id))))
+      throw new Error('Entrega não autorizada.');
+    const number = Number(args.p_number);
+    const current = this.state.delivery_departures.find((wave) => wave.id === route.departure_id);
+    const reason = String(args.p_reason ?? '').trim();
+    if (delivery.status !== 'pending' || route.state !== 'planned' || route.released || route.version !== args.p_version)
+      throw new Error('Somente entregas pendentes de rotas planejadas que aguardam liberação podem mudar de saída.');
+    if (!Number.isInteger(number) || number <= (current?.number ?? 1) || number > 99 || current?.released_at
+        || (actor.role === 'driver' && (number !== 2 || route.departure_id)))
+      throw new Error('Escolha uma saída futura disponível.');
+    if (reason.length < 5 || reason.length > 1000) throw new Error('Informe o motivo da mudança de saída.');
+    if (this.state.delivery_departures.some((wave) => wave.driver_id === route.driver_id
+      && wave.planned_date === route.planned_date && wave.number === number && wave.released_at))
+      throw new Error('A saída de destino já foi liberada.');
+    if (this.state.delivery_departure_requests.some((request) => request.delivery_id === delivery.id && request.status === 'pending'))
+      throw new Error('Já existe uma solicitação pendente para esta entrega.');
+    const id = crypto.randomUUID();
+    this.state.delivery_departure_requests.push({
+      id, delivery_id: delivery.id, driver_id: route.driver_id, source_route_id: route.id, target_departure_id: null,
+      target_number: number, planned_date: route.planned_date, reason, status: 'pending', version: 1,
+      requested_by: actor.id, created_at: new Date().toISOString(), reviewed_by: null, reviewed_at: null, review_note: null,
+    });
+    this.event(route.id, 'departure_requested', { request: id, number }, delivery.id);
+    return id;
+  }
+  private reviewDeparture(args: Row) {
+    this.manager();
+    const request = this.state.delivery_departure_requests.find((entry) => entry.id === args.p_request);
+    if (!request || request.status !== 'pending' || request.version !== args.p_version)
+      throw new Error('Solicitação alterada. Atualize antes de continuar.');
+    const approve = args.p_approve === true;
+    const note = String(args.p_note ?? '').trim();
+    if (typeof args.p_approve !== 'boolean' || note.length > 1000 || (!approve && note.length < 5))
+      throw new Error('Informe o motivo da rejeição.');
+    const data = { request: request.id, number: request.target_number };
+    if (approve) {
+      const source = this.state.routes.find((route) => route.id === request.source_route_id);
+      const delivery = this.state.deliveries.find((item) => item.id === request.delivery_id && item.route_id === source?.id);
+      if (!source || !delivery || source.state !== 'planned' || source.released || delivery.status !== 'pending'
+        || source.driver_id !== request.driver_id || source.planned_date !== request.planned_date)
+        throw new Error('A entrega ou a rota foi alterada.');
+      if (!this.state.profiles.some((p) => p.id === source.driver_id && p.active)) throw new Error('Motorista inativo.');
+      let wave = this.state.delivery_departures.find((entry) => entry.driver_id === request.driver_id
+        && entry.planned_date === request.planned_date && entry.number === request.target_number);
+      if (wave?.released_at) throw new Error('A saída de destino já foi liberada.');
+      if (!wave) {
+        wave = { id: crypto.randomUUID(), driver_id: request.driver_id, planned_date: request.planned_date,
+          number: request.target_number, released_at: null, released_by: null, version: 1 };
+        this.state.delivery_departures.push(wave);
+      }
+      const root = source.origin_route_id ?? source.id;
+      let target = this.state.routes.find((entry) => entry.departure_id === wave.id && entry.origin_route_id === root);
+      if (!target) {
+        target = { ...source, id: crypto.randomUUID(), origin_route_id: root, departure_id: wave.id, released: false, version: 1 };
+        this.state.routes.push(target);
+      }
+      const previous = delivery.position;
+      delivery.position = 1 + this.state.deliveries.reduce((last, item) => item.route_id === target.id ? Math.max(last, item.position) : last, 0);
+      delivery.route_id = target.id;
+      delivery.updated_at = new Date().toISOString();
+      for (const item of this.state.deliveries)
+        if (item.route_id === source.id && item.position > previous) item.position--;
+      source.version++;
+      target.version++;
+      wave.version++;
+      const previousWave = this.state.delivery_departures.find((entry) => entry.id === source.departure_id);
+      if (previousWave) previousWave.version++;
+      request.target_departure_id = wave.id;
+      this.event(target.id, 'departure_received', { ...data, source_route: source.id }, delivery.id);
+    }
+    request.status = approve ? 'approved' : 'rejected';
+    request.reviewed_by = this.state.actor;
+    request.reviewed_at = new Date().toISOString();
+    request.review_note = note || null;
+    request.version++;
+    this.event(request.source_route_id, approve ? 'departure_approved' : 'departure_rejected', data, request.delivery_id);
+  }
+  private releaseDeparture(args: Row) {
+    this.manager();
+    const wave = this.state.delivery_departures.find((entry) => entry.id === args.p_departure);
+    if (!wave || wave.released_at || wave.version !== args.p_version) throw new Error('Saída alterada. Atualize antes de continuar.');
+    if (!this.state.profiles.some((p) => p.id === wave.driver_id && p.active)) throw new Error('Motorista inativo.');
+    const routes = this.state.routes.filter((route) => route.departure_id === wave.id);
+    if (!routes.some((route) => this.state.deliveries.some((delivery) => delivery.route_id === route.id)))
+      throw new Error('A saída está sem entregas.');
+    wave.released_at = new Date().toISOString();
+    wave.released_by = this.state.actor;
+    wave.version++;
+    for (const route of routes) {
+      route.released = true;
+      route.version++;
+      this.event(route.id, 'departure_released', { departure: wave.id, number: wave.number });
+    }
   }
   private event(
     route_id: string,

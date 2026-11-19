@@ -17,7 +17,7 @@ No ambiente Cloud desta sessão, a aplicação foi iniciada na porta 3000 e resp
 
 1. A demonstração abre como gestora Marina. Explore Visão geral, Rotas de entrega, Motoristas, Veículos e Importar entregas.
 2. Na faixa amarela, em **Testar como**, selecione **Motorista: Ana Lima**.
-3. Ana tem duas rotas liberadas. Abra **ROTA 1**, com seis entregas fictícias, e confira os pedidos e seus valores demonstrativos.
+3. Ana tem duas rotas liberadas. Confira os nove cartões de entrega, abra um pedido e consulte seus valores fictícios. Selecione **Abrir rota e sequência** para consultar a rota do pedido.
 4. Toque em um marcador numerado no mapa. No cartão de detalhes, use **Colocar como próxima**, depois **Salvar sequência**.
 5. Use **Escolher sequência** para montar a ordem completa. Selecione os marcadores/cartões e use **Escolher na sequência**. Salve antes de sair da tela.
 6. Experimente subir/descer nos cartões; no computador, teste arrastar. Recarregue a página para conferir a ordem salva neste navegador.
@@ -25,7 +25,7 @@ No ambiente Cloud desta sessão, a aplicação foi iniciada na porta 3000 e resp
 8. Experimente Não entregue e Reagendada, com motivo e nova data. Consulte o histórico.
 9. Alterne para Marina e confira os indicadores. Exporte um Excel de dados fictícios.
 10. Selecione Bruno para ver outra rota, já em andamento, com uma entrega concluída e uma ocorrência.
-11. Use **Lista de todas as rotas** e expanda um grupo para consultar seus pedidos. **Reiniciar demo** restaura o cenário fictício deste navegador.
+11. Para simular uma solicitação de segunda saída, use **Reiniciar demo**. No perfil de gestora, retenha a rota **Centro · manhã** pela configuração da rota. Os pedidos fictícios desse lote continuam visíveis para Ana enquanto aguardam liberação. Solicite pelo cartão, aprove em **Saídas e solicitações** e confira **Próximas saídas** no perfil de Ana.
 
 ## O que é demonstração
 

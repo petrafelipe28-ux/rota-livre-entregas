@@ -55,7 +55,7 @@ export default function ImportPanel({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [success, setSuccess] = useState('');
-  const selectedRoute = routes.find((r) => r.id === routeId);
+  const selectedRoute = routes.find((r) => r.id === routeId && !r.departure_id && r.state === 'planned');
   const automatic = mode === 'automatic' && !isDemo();
   const blockers = preview.some((item) => item.errors.some((message) => !automatic || message !== cepIssue));
   async function load(files: File[]) {
@@ -317,7 +317,7 @@ export default function ImportPanel({
               >
                 <option value="">Selecione uma rota planejada</option>
                 {routes
-                  .filter((r) => r.state === 'planned')
+                  .filter((r) => r.state === 'planned' && !r.departure_id)
                   .map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name} ·{' '}
@@ -537,7 +537,7 @@ export default function ImportPanel({
           </p>
         </div>
       </div>
-      {!automatic && !routes.some((r) => r.state === 'planned') && (
+      {!automatic && !routes.some((r) => r.state === 'planned' && !r.departure_id) && (
         <Empty
           title="Crie uma rota primeiro"
           text="Uma rota planejada e um motorista cadastrado são necessários para receber as entregas."

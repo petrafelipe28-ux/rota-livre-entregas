@@ -95,8 +95,8 @@ export default function DemoFeatures() {
         <li>Abra a demonstração como gestora e navegue pelo painel.</li>
         <li>No seletor “Testar como”, escolha a motorista Ana.</li>
         <li>
-          Abra “ROTA 1” e confira todos os pedidos. Selecione “Mostrar mapa”,
-          toque em um marcador e use “Colocar como próxima”.
+          Abra um cartão, confira os dados e selecione “Abrir rota e sequência”.
+          No mapa, toque em um marcador e use “Colocar como próxima”.
         </li>
         <li>Use “Escolher sequência” ou os botões de subir/descer e salve.</li>
         <li>Recarregue: a ordem deve permanecer neste navegador.</li>
@@ -105,8 +105,10 @@ export default function DemoFeatures() {
           para a gestora para acompanhar os indicadores.
         </li>
         <li>
-          Use “Lista de todas as rotas” para expandir e consultar os grupos.
-          “Reiniciar demo” restaura o cenário inicial.
+          Reinicie a demonstração e, como gestora, deixe a rota “Centro ·
+          manhã” aguardando liberação. Como Ana, solicite a segunda saída pelo
+          cartão. A gestora pode aprovar e liberar em “Saídas e solicitações”.
+          Ana pode consultar o pedido em “Próximas saídas”.
         </li>
       </ol>
       <p>

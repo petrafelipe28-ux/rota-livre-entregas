@@ -23,6 +23,17 @@ export function db() {
     },
   ));
 }
+export async function allRows<T>(table: string, order?: string): Promise<T[]> {
+  const result: T[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    let query = db().from(table).select('*').range(offset, offset + 999);
+    if (order) query = query.order(order, { ascending: true });
+    const { data, error } = await query.order('id');
+    if (error) throw new Error('Não foi possível carregar os dados da operação.');
+    result.push(...(data as T[]));
+    if (data.length < 1000) return result;
+  }
+}
 export async function rpc(name: string, args: Record<string, unknown>) {
   const { data, error } = await db().rpc(name, args);
   if (error) {

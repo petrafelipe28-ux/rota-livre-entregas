@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
+import { Workbook } from 'exceljs';
+import { parseFile, previewRows, suggestMapping } from '../src/lib/imports';
 
 test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomicidade', async (t) => {
   const pg = new PGlite();
@@ -125,7 +127,8 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       await assert.rejects(rpc(manager, 'approve_distribution', batch, 3), /já foi aprovado/);
       const [route] = await as(manager, 'select * from public.routes where driver_id=$1', [other]);
       assert.equal(route.released, false);
-      assert.deepEqual(await as(other, 'select id from public.deliveries where route_id=$1', [route.id]), []);
+      assert.deepEqual(await as(other, 'select delivery_reference from public.deliveries where route_id=$1', [route.id]), [{ delivery_reference: 'manual' }]);
+      await assert.rejects(rpc(other, 'start_route', route.id, route.version), /autorizada|liberada/);
       await rpc(manager, 'configure_route', route.id, route.version, other, null, true);
       assert.deepEqual(await as(driver, 'select id from public.deliveries where route_id=$1', [route.id]), []);
       const [saved] = await as(other, 'select postal_code,invoice_amount::float8,order_amount::float8,notes,address_verified from public.deliveries where route_id=$1', [route.id]);
@@ -180,8 +183,15 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
     });
     await t.test('lote de 520 entregas reaproveita uma rota planejada e mantém totais, região, data e posição', async () => {
       const route = await rpc(manager, 'create_route', 'Planejamento existente', 'São Paulo', '2026-11-19', driver, null);
-      const rows = Array.from({ length: 520 }, (_entry, index) => data(`volume-${index}`, { scheduled_date: '2026-11-19' }));
-      const batch = await prepare(rows);
+      const file = new Workbook();
+      const sheet = file.addWorksheet('Entregas');
+      sheet.addRow(['Referência da entrega','Pedido','Cliente','Endereço','Bairro','Cidade','UF','CEP','Valor da NF','Valor do pedido','Data prevista']);
+      for (let i = 0; i < 520; i++)
+        sheet.addRow([`volume-${i}`,`volume-${i}`,'Destino fictício','Rua de Teste, 10','Centro','São Paulo','SP','01001000',1250.9,1299,'2026-11-19']);
+      const source = await parseFile(new File([await file.xlsx.writeBuffer()], 'entregas.xlsx'));
+      const normalized = previewRows(source, suggestMapping(Object.keys(source[0])));
+      assert.ok(normalized.every((row) => !row.errors.length));
+      const batch = await rpc(manager, 'prepare_distribution', date, JSON.stringify(normalized.map(({ row }, index) => ({ row, source: { fields: source[index] } }))));
       assert.equal((await items(batch)).length, 520);
       await rpc(manager, 'approve_distribution', batch, 1);
       assert.deepEqual(await as(manager, `select count(*)::int as total,sum(d.invoice_amount)::float8 as nf,
@@ -189,6 +199,10 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
         from public.deliveries d join public.routes r on r.id=d.route_id
         where d.coverage_region='Centro' and r.id=$1 and r.driver_id=$2 and r.planned_date='2026-11-19' and not r.released`, [route,driver]),
       [{ total: 520, nf: 650468, orders: 675480, first: 1, last: 520 }]);
+      const [current] = await as(manager, 'select version from public.routes where id=$1', [route]);
+      await rpc(manager, 'import_deliveries', route, current.version, JSON.stringify([data('ordinary-held-delivery').row]));
+      assert.deepEqual(await as(driver, 'select count(*)::int as total from public.deliveries where route_id=$1', [route]), [{ total: 520 }]);
+      assert.deepEqual(await as(other, 'select id from public.deliveries where route_id=$1', [route]), []);
     });
     await t.test('desempate compara todos os motoristas e insere a entrega na parada calculada', async () => {
       const third = randomUUID();
@@ -264,8 +278,108 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
         { delivery_reference: 'percurso-2-1' }, { delivery_reference: 'chosen-on-road' }, { delivery_reference: 'percurso-2-2' },
       ]);
       assert.equal((await as(manager, 'select released from public.routes where id=$1', [routes[2].id]))[0].released, false);
-      assert.deepEqual(await as(third, 'select id from public.deliveries where route_id=$1', [routes[2].id]), []);
+      assert.deepEqual(await as(third, 'select delivery_reference from public.deliveries where route_id=$1', [routes[2].id]), [
+        { delivery_reference: 'chosen-on-road' },
+      ]);
       assert.equal((await as(manager, "select count(*)::int as total from public.distribution_audit where batch_id=$1 and kind='route_proximity'", [chosen.batch]))[0].total, 2);
+    });
+    await t.test('solicitações agrupam rotas em uma saída, preservam entregas e exigem liberação', async () => {
+      const courier = randomUUID();
+      await pg.query('insert into auth.users(id,email) values($1,$2)', [courier, 'saidas@test.invalid']);
+      const day = '2026-11-26';
+      await pg.query(`insert into private.distribution_addresses(cep,state,city,address,district,lat,lng)
+        values('05005000','SP','são paulo','rua de teste, 10','centro',-23.55,-46.63)`);
+      await rpc(manager, 'save_delivery_coverage', null, null, JSON.stringify(rule(courier, '05000000','05999999')));
+      const routeA = await rpc(manager, 'create_route', 'Rua A', 'Área A', day, courier, null);
+      const approved = await prepare(['move-a', 'reject-a', 'third-a', 'move-b', 'later-b']
+        .map((reference) => data(reference, { postal_code: '05005000', scheduled_date: day })));
+      await rpc(manager, 'approve_distribution', approved, 1);
+      const routeB = await rpc(manager, 'create_route', 'Rua B', 'Área B', day, courier, null);
+      for (const ref of ['move-b', 'later-b']) {
+        const [first] = await as(manager, 'select id,version from public.routes where id=$1', [routeA]);
+        const [second] = await as(manager, 'select id,version from public.routes where id=$1', [routeB]);
+        const [entry] = await as(manager, 'select id from public.deliveries where delivery_reference=$1', [ref]);
+        await rpc(manager, 'move_planned_delivery', entry.id, first.id, first.version, second.id, second.version);
+      }
+      const visible = `select d.id,d.route_id,d.position,d.delivery_reference,r.version,r.released
+        from public.deliveries d join public.routes r on r.id=d.route_id order by delivery_reference`;
+      const initial = await as(courier, visible);
+      assert.equal(initial.length, 5);
+      assert.ok(initial.every((delivery) => delivery.released === false));
+      assert.equal(new Set(initial.map((delivery) => delivery.route_id)).size, 2);
+      const stop = (ref: string) => initial.find((entry) => entry.delivery_reference === ref)!.id;
+      const version = (ref: string) => Number(initial.find((entry) => entry.delivery_reference === ref)!.version);
+      await assert.rejects(rpc(other, 'request_delivery_departure', stop('move-a'), version('move-a'), 2, 'Conferência da carga'), /autorizada/);
+      await assert.rejects(rpc(courier, 'request_delivery_departure', stop('move-a'), version('move-a') - 1, 2, 'Conferência da carga'), /Rota alterada/);
+      await assert.rejects(rpc(courier, 'request_delivery_departure', stop('move-a'), version('move-a'), 3, 'Conferência da carga'), /saída futura/);
+      const approvedA = await rpc(courier, 'request_delivery_departure', stop('move-a'), version('move-a'), 2, 'Conferência da carga');
+      const approvedB = await rpc(courier, 'request_delivery_departure', stop('move-b'), version('move-b'), 2, 'Entrega na segunda viagem');
+      const rejected = await rpc(courier, 'request_delivery_departure', stop('reject-a'), version('reject-a'), 2, 'Cliente pediu outro horário');
+      const third = await rpc(manager, 'request_delivery_departure', stop('third-a'), version('third-a'), 3, 'Agendado com o cliente');
+      await assert.rejects(rpc(courier, 'request_delivery_departure', stop('move-a'), version('move-a'), 2, 'Segunda tentativa'), /já existe/i);
+      await assert.rejects(rpc(courier, 'review_delivery_departure', approvedA, 1, true, ''), /gestor/);
+      await assert.rejects(rpc(manager, 'review_delivery_departure', rejected, 1, false, ''), /rejeição/);
+      assert.deepEqual(await as(courier, visible), initial);
+      assert.deepEqual(await as(other, 'select id from public.delivery_departure_requests'), []);
+      await assert.rejects(as(courier, "update public.delivery_departure_requests set status='rejected' where id=$1", [approvedA]), /permission denied/);
+
+      await rpc(manager, 'review_delivery_departure', approvedA, 1, true, '');
+      await assert.rejects(rpc(manager, 'review_delivery_departure', approvedA, 1, true, ''), /Solicitação alterada/);
+      await rpc(manager, 'review_delivery_departure', approvedB, 1, true, '');
+      await rpc(manager, 'review_delivery_departure', rejected, 1, false, 'Manter na primeira saída');
+      await rpc(manager, 'review_delivery_departure', third, 1, true, 'Agendamento aceito');
+      const waves = await as(courier, 'select id,number,version,released_at from public.delivery_departures order by number');
+      assert.deepEqual(waves.map((wave) => [wave.number, wave.released_at]), [[2, null], [3, null]]);
+      assert.deepEqual(await as(other, 'select id from public.delivery_departures'), []);
+      const assigned = await as(courier, `select d.id,d.delivery_reference,d.status,d.position,d.notes,
+        d.invoice_amount::float8 as nf,d.order_amount::float8 as pedido,r.id as route,r.origin_route_id,r.version,
+        r.region,r.released,w.number as wave from public.deliveries d join public.routes r on r.id=d.route_id
+        left join public.delivery_departures w on w.id=r.departure_id order by delivery_reference`);
+      assert.equal(assigned.length, 5);
+      assert.equal(new Set(assigned.map((row) => row.id)).size, 5);
+      assert.deepEqual(assigned.map((row) => [row.delivery_reference,row.wave,row.origin_route_id,row.region,row.status]), [
+        ['later-b',null,null,'Área B','pending'], ['move-a',2,routeA,'Área A','pending'], ['move-b',2,routeB,'Área B','pending'],
+        ['reject-a',null,null,'Área A','pending'], ['third-a',3,routeA,'Área A','pending'],
+      ]);
+      const moved = assigned.find((row) => row.delivery_reference === 'move-a')!;
+      assert.deepEqual([moved.id, moved.nf, moved.pedido, moved.notes, moved.released], [
+        stop('move-a'),1250.9,1299,'Observação de teste',false,
+      ]);
+      await assert.rejects(rpc(other, 'start_route', moved.route, moved.version), /autorizada/);
+      await assert.rejects(rpc(courier, 'start_route', moved.route, moved.version), /autorizada|liberada/);
+      await assert.rejects(rpc(manager, 'configure_route', moved.route, moved.version, courier, null, true), /Libere a saída inteira/);
+      await assert.rejects(rpc(manager, 'import_deliveries', moved.route, moved.version, JSON.stringify([data('blocked-wave').row])), /saída inicial/);
+      await assert.rejects(rpc(courier, 'release_delivery_departure', waves[0].id, waves[0].version), /gestor/);
+      await assert.rejects(rpc(manager, 'release_delivery_departure', waves[0].id, 1), /Saída alterada/);
+      const later = assigned.find((row) => row.delivery_reference === 'later-b')!;
+      const remaining = assigned.find((row) => row.delivery_reference === 'reject-a')!;
+      await assert.rejects(rpc(manager, 'move_planned_delivery', later.id, later.route, later.version, moved.route, moved.version), /solicitação/);
+      const tooLate = await rpc(courier, 'request_delivery_departure', later.id, later.version, 2, 'Avaliar após conferência');
+      await rpc(manager, 'configure_route', remaining.route, remaining.version, courier, null, true);
+      const releasedVersion = Number(await rpc(manager, 'configure_route', later.route, later.version, courier, null, true));
+      await assert.rejects(rpc(courier, 'request_delivery_departure', later.id, releasedVersion, 2, 'Rota planejada já liberada'), /rotas planejadas/);
+      await assert.rejects(rpc(manager, 'review_delivery_departure', tooLate, 1, true, ''), /rota foi alterada/);
+      const incoming = await prepare([data('new-first-wave', { postal_code:'05005000',scheduled_date:day })]);
+      await rpc(manager, 'approve_distribution', incoming, 1);
+      assert.deepEqual(await as(courier, `select r.departure_id from public.routes r join public.deliveries d on d.route_id=r.id
+        where d.delivery_reference='new-first-wave'`), [{ departure_id: null }]);
+
+      await rpc(courier, 'start_route', later.route, releasedVersion);
+      await assert.rejects(rpc(courier, 'request_delivery_departure', later.id, releasedVersion + 1, 2, 'Após início'), /rotas planejadas/);
+      await rpc(courier, 'set_delivery_status', later.id, releasedVersion + 1, 'delivered', '', null);
+      await assert.rejects(rpc(courier, 'request_delivery_departure', later.id, releasedVersion + 2, 2, 'Após encerramento'), /rotas planejadas/);
+      await rpc(manager, 'review_delivery_departure', tooLate, 1, false, 'Rota já iniciada');
+      const moveAgain = assigned.find((row) => row.delivery_reference === 'move-b')!;
+      const postpone = await rpc(manager, 'request_delivery_departure', moveAgain.id, moveAgain.version, 3, 'Reorganização antes da liberação');
+      await rpc(manager, 'review_delivery_departure', postpone, 1, true, '');
+      await assert.rejects(rpc(manager, 'release_delivery_departure', waves[0].id, waves[0].version), /Saída alterada/);
+      await rpc(manager, 'release_delivery_departure', waves[0].id, Number(waves[0].version) + 1);
+      assert.equal((await as(courier, 'select count(*)::int as total from public.routes where departure_id=$1 and released', [waves[0].id]))[0].total, 2);
+      await rpc(courier, 'start_route', moved.route, Number(moved.version) + 1);
+      assert.equal((await as(courier, 'select status from public.deliveries where id=$1', [moved.id]))[0].status, 'pending');
+      assert.deepEqual(await as(other, 'select id from public.deliveries where id=$1', [moved.id]), []);
+      const [history] = await as(manager, 'select status,reason,review_note,requested_by,reviewed_by from public.delivery_departure_requests where id=$1', [rejected]);
+      assert.deepEqual(history, { status:'rejected',reason:'Cliente pediu outro horário',review_note:'Manter na primeira saída',requested_by:courier,reviewed_by:manager });
     });
   } finally {
     await pg.close();

@@ -22,7 +22,7 @@ export function driverRoutes(routes: Route[], deliveries: Delivery[], driverId: 
 export type DriverRoute = ReturnType<typeof driverRoutes>[number];
 
 export function samePlanningDay(source: Route, target: Route) {
-  return source.state === 'planned' && target.state === 'planned' &&
+  return !source.departure_id && !target.departure_id && source.state === 'planned' && target.state === 'planned' &&
     source.id !== target.id && source.driver_id === target.driver_id &&
     source.planned_date === target.planned_date;
 }

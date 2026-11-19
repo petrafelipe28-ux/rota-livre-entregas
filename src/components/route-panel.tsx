@@ -331,7 +331,7 @@ export default function RoutePanel({
             <History size={17} />
             <span>Histórico</span>
           </button>
-          {profile.role === 'manager' && route.state === 'planned' && (
+          {profile.role === 'manager' && route.state === 'planned' && !route.departure_id && (
             <button
               className="btn secondary"
               onClick={() => openModal('configure')}
@@ -422,7 +422,7 @@ export default function RoutePanel({
           </button>
           {onShowAllRoutes && (
             <button className="btn secondary" onClick={onShowAllRoutes}>
-              Lista de todas as rotas
+              Todas as entregas
             </button>
           )}
           {editable && !builder && !changed && (

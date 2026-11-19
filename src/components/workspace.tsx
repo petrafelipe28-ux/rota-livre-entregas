@@ -30,7 +30,7 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import type { User as AuthUser } from '@supabase/supabase-js';
-import { configured, db, rpc } from '@/lib/supabase';
+import { allRows, configured, db, rpc } from '@/lib/supabase';
 import { demoStore, DEMO_MANAGER } from '@/lib/demo';
 import type { Profile, Route, Delivery, Vehicle, Status } from '@/lib/types';
 import { statusLabel, routeLabel } from '@/lib/types';
@@ -39,11 +39,11 @@ import { driverRoutes } from '@/lib/driver-routes';
 import Auth from './auth';
 import RoutePanel from './route-panel';
 import DeliveryOperations from './delivery-operations';
-import DriverRoutes from './driver-routes';
+import DeliveryDepartures from './delivery-departures';
 import { Logo, Modal, Field, Empty, Busy, DeliveryStatus } from './ui';
 const DeliveryMap = dynamic(() => import('./delivery-map'), { ssr: false });
 type Page =
-  'overview' | 'routes' | 'import' | 'drivers' | 'vehicles' | 'settings';
+  'overview' | 'routes' | 'departures' | 'import' | 'drivers' | 'vehicles' | 'settings';
 const navItems: {
   id: Page;
   label: string;
@@ -56,27 +56,12 @@ const navItems: {
     icon: LayoutDashboard,
     manager: true,
   },
-  { id: 'routes', label: 'Minhas rotas', icon: RouteIcon },
+  { id: 'routes', label: 'Minhas entregas', icon: RouteIcon },
   { id: 'import', label: 'Importar entregas', icon: Upload, manager: true },
   { id: 'drivers', label: 'Motoristas', icon: Users, manager: true },
   { id: 'vehicles', label: 'Veículos', icon: Truck, manager: true },
+  { id: 'departures', label: 'Saídas e solicitações', icon: Package, manager: true },
 ];
-async function all<T>(table: string, order?: string): Promise<T[]> {
-  const result: T[] = [];
-  for (let offset = 0; ; offset += 1000) {
-    let query = db()
-      .from(table)
-      .select('*')
-      .range(offset, offset + 999);
-    if (order) query = query.order(order, { ascending: true });
-    query = query.order('id');
-    const { data, error } = await query;
-    if (error) throw new Error('Não foi possível carregar os dados da operação.');
-    result.push(...(data as T[]));
-    if (data.length < 1000) break;
-  }
-  return result;
-}
 export default function Workspace({ demo = false }: { demo?: boolean }) {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null),
     [authReady, setAuthReady] = useState(!configured() && !demo),
@@ -104,9 +89,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     [reportStatus, setReportStatus] = useState('all');
   const [dirty, setDirty] = useState(false);
   const [discardRevision, setDiscardRevision] = useState(0);
-  const [driverView, setDriverView] = useState<'cards' | 'list'>('cards');
-  const [driverGroup, setDriverGroup] = useState(1);
-  const [driverOpening, setDriverOpening] = useState<{ map?: boolean; deliveryId?: string }>({});
+  const [driverDeliveryId, setDriverDeliveryId] = useState<string>();
   const currentAuthId = useRef<string | null>(null);
   const clearOperation = useCallback(() => {
     setProfile(null);
@@ -115,9 +98,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     setDrivers([]);
     setVehicles([]);
     setRouteId(null);
-    setDriverView('cards');
-    setDriverGroup(1);
-    setDriverOpening({});
+    setDriverDeliveryId(undefined);
     setModal(null);
     setDirty(false);
   }, []);
@@ -198,10 +179,10 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           'Seu acesso foi desativado. Entre em contato com o gestor.',
         );
       const [r, d, v, people] = await Promise.all([
-        all<Route>('routes', 'planned_date'),
-        all<Delivery>('deliveries', 'id'),
-        all<Vehicle>('vehicles'),
-        p.role === 'manager' ? all<Profile>('profiles') : Promise.resolve([p]),
+        allRows<Route>('routes', 'planned_date'),
+        allRows<Delivery>('deliveries', 'id'),
+        allRows<Vehicle>('vehicles'),
+        p.role === 'manager' ? allRows<Profile>('profiles') : Promise.resolve([p]),
       ]);
       if (currentAuthId.current !== authUser.id) return;
       setProfile(p);
@@ -436,7 +417,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     driverCount = drivers.filter((d) => d.role === 'driver' && d.active).length;
   const names: Record<Page, string> = {
     overview: 'Visão geral',
-    routes: manager ? 'Rotas de entrega' : 'Minhas rotas',
+    routes: manager ? 'Rotas de entrega' : 'Minhas entregas',
+    departures: 'Saídas e solicitações',
     import: 'Importar entregas',
     drivers: 'Motoristas',
     vehicles: 'Veículos',
@@ -459,28 +441,15 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     setDate('');
     if (!manager && p === 'routes') setRouteId(null);
   }
-  function openDriverRoute(id: string, map?: boolean, deliveryId?: string) {
-    setDriverOpening({ map, deliveryId });
+  function openDriverRoute(id: string, deliveryId: string) {
+    setDriverDeliveryId(deliveryId);
     setRouteId(id);
   }
-  function closeDriverRoute(showList = false) {
+  function closeDriverRoute() {
     if (!discardAllowed()) return;
-    if (showList) {
-      setDriverView('list');
-      setSearch('');
-      setDate('');
-      setFilter('all');
-    }
     setRouteId(null);
   }
   const reviewingDriverRoute = page === 'routes' && !manager && !!openedDriverRoute;
-  const driverQuery = search.trim().toLocaleLowerCase('pt-BR');
-  const filteredDriverRoutes = driverEntries.filter(({ route, label, deliveries }) => {
-    return (!date || route.planned_date === date) &&
-      (filter === 'all' || route.state === filter) &&
-      (!driverQuery || `${label} ${route.name} ${route.region}`.toLocaleLowerCase('pt-BR').includes(driverQuery) ||
-        deliveries.some((delivery) => `${delivery.customer} ${delivery.order_number} ${delivery.invoice_number} ${delivery.district ?? ''}`.toLocaleLowerCase('pt-BR').includes(driverQuery)));
-  });
   return (
     <div className={'app-shell ' + (demo ? 'demo-shell' : '')}>
       {demo && (
@@ -560,7 +529,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                 <n.icon size={20} />
                 {n.id === 'routes' && manager ? 'Rotas de entrega' : n.label}
                 {n.id === 'routes' && (
-                  <span className="nav-count">{routes.length}</span>
+                  <span className="nav-count">{manager ? routes.length : deliveries.length}</span>
                 )}
               </button>
             ))}
@@ -653,7 +622,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               <h1>{title}</h1>
               <p>
                 {page === 'routes'
-                  ? `Olá, ${profile.name.split(' ')[0]}. ${manager ? 'Organize as entregas e acompanhe sua equipe.' : 'Confira suas rotas e organize suas entregas.'}`
+                  ? `Olá, ${profile.name.split(' ')[0]}. ${manager ? 'Organize as entregas e acompanhe sua equipe.' : 'Confira suas entregas e organize as saídas.'}`
                   : page === 'overview'
                     ? 'Acompanhe o que importa e mantenha as entregas em movimento.'
                     : 'Tudo o que sua operação precisa, organizado e acessível.'}
@@ -671,6 +640,9 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               >
                 <RefreshCw size={18} />
               </button>
+              {manager && page === 'routes' && (
+                <button className="btn secondary" onClick={() => changePage('departures')}>Saídas e solicitações</button>
+              )}
               {manager && ['routes', 'overview'].includes(page) && (
                 <button
                   className="btn primary"
@@ -682,7 +654,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               )}
             </div>
           </div>}
-          {['overview', 'routes'].includes(page) && !reviewingDriverRoute && (
+          {manager && ['overview', 'routes'].includes(page) && (
             <div className="filterbar">
               <label className="search-field">
                 <Search size={18} />
@@ -947,17 +919,16 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             openedDriverRoute ? (
               <section className="driver-route-review" aria-label={`Conferência da ${openedDriverRoute.label}`}>
                 <button type="button" className="btn secondary driver-route-back" onClick={() => closeDriverRoute()}>
-                  <ArrowLeft size={17} aria-hidden="true" /> Voltar às rotas
+                  <ArrowLeft size={17} aria-hidden="true" /> Voltar às entregas
                 </button>
                 <RoutePanel
                   key={openedDriverRoute.route.id}
                   route={openedDriverRoute.route}
                   items={openedDriverRoute.deliveries}
-                  displayLabel={openedDriverRoute.label}
-                  initialMap={driverOpening.map ?? false}
-                  initialDeliveryId={driverOpening.deliveryId}
+                  displayLabel={openedDriverRoute.route.departure_id ? openedDriverRoute.route.name : openedDriverRoute.label}
+                  initialDeliveryId={driverDeliveryId}
                   startBlocked={driverEntries.some(({ route }) => route.id !== routeId && route.state === 'in_progress')}
-                  onShowAllRoutes={() => closeDriverRoute(true)}
+                  onShowAllRoutes={closeDriverRoute}
                   profile={profile}
                   drivers={drivers}
                   vehicles={vehicles}
@@ -967,16 +938,12 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                 />
               </section>
             ) : (
-              <DriverRoutes
-                entries={filteredDriverRoutes}
-                view={driverView}
-                onView={setDriverView}
-                onOpen={openDriverRoute}
-                filtered={!!(search || date || filter !== 'all')}
-                activeGroup={driverGroup}
-                onGroup={setDriverGroup}
-              />
+              <DeliveryDepartures profile={profile} people={drivers} routes={routes} deliveries={deliveries}
+                onRefresh={refresh} onOpenRoute={openDriverRoute} />
             )
+          )}
+          {page === 'departures' && manager && (
+            <DeliveryDepartures profile={profile} people={drivers} routes={routes} deliveries={deliveries} onRefresh={refresh} />
           )}
           {page === 'routes' && manager && (
             <>
@@ -1011,7 +978,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                             </span>
                             {r.id === routeId && <CheckCircle2 size={18} />}
                           </span>
-                          <strong>{r.name}</strong>
+                          <strong>{r.name}{r.departure_id ? ' · Saída programada' : ''}</strong>
                           <small>
                             <MapPin size={13} />
                             {r.region || 'Região não informada'}
@@ -1264,7 +1231,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               <n.icon size={21} />
               <span>
                 {n.id === 'routes'
-                  ? 'Rotas'
+                  ? manager ? 'Rotas' : 'Entregas'
                   : n.id === 'overview'
                     ? 'Painel'
                     : n.id === 'import'

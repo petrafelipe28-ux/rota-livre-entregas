@@ -3467,6 +3467,102 @@ td .text-error {
   align-content: start;
   border-top: 4px solid var(--gold);
 }
+.departure-board {
+  min-width: 0;
+}
+.departure-board .driver-view-buttons {
+  flex-wrap: wrap;
+}
+.departure-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.departure-search,
+.departure-address,
+.departure-card-date {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.departure-search {
+  position: relative;
+  align-items: center;
+}
+.departure-search svg {
+  position: absolute;
+  inset-inline-start: 12px;
+}
+.departure-search input {
+  width: 100%;
+  padding-inline-start: 38px;
+}
+.departure-group {
+  margin: 22px 0;
+}
+.departure-group header,
+.departure-card-top,
+.departure-reviews article {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+.departure-group header {
+  margin-bottom: 10px;
+}
+.departure-group header p,
+.departure-card-date {
+  color: var(--route-text);
+}
+.departure-card {
+  overflow-wrap: anywhere;
+}
+.departure-card-top strong {
+  font-size: 17px;
+}
+.departure-address svg,
+.departure-card-date svg {
+  flex: none;
+  margin-top: 2px;
+}
+.departure-reviews {
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.departure-reviews article {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.departure-detail {
+  margin: 16px 0;
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.departure-detail dt {
+  font-weight: 650;
+}
+.departure-history {
+  margin: 12px 0;
+}
+.departure-history li {
+  margin-block: 6px;
+}
+@media (max-width: 760px) {
+  .departure-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .departure-filters > .field:first-child {
+    grid-column: 1 / -1;
+  }
+  .departure-filters .field {
+    min-width: 0;
+  }
+}
 .driver-route-card:hover,
 .driver-route-accordion summary:hover {
   background: var(--cream-surface);

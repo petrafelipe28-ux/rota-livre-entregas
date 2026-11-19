@@ -13,6 +13,34 @@ export type Route = {
   released: boolean;
   state: 'planned' | 'in_progress' | 'completed';
   version: number;
+  departure_id?: string | null;
+  origin_route_id?: string | null;
+};
+export type DeliveryDeparture = {
+  id: string;
+  driver_id: string;
+  planned_date: string;
+  number: number;
+  released_at: string | null;
+  released_by: string | null;
+  version: number;
+};
+export type DepartureRequest = {
+  id: string;
+  delivery_id: string;
+  driver_id: string;
+  source_route_id: string;
+  target_departure_id: string | null;
+  target_number: number;
+  planned_date: string;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  version: number;
+  requested_by: string;
+  created_at: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
 };
 export type Delivery = {
   coverage_region?: string | null;
@@ -76,4 +104,9 @@ export const eventLabel: Record<string, string> = {
   delivery_moved_out: 'Entrega transferida para outra rota',
   delivery_moved_in: 'Entrega recebida de outra rota',
   distribution_approved: 'Distribuição aprovada pelo gestor',
+  departure_requested: 'Mudança de saída solicitada',
+  departure_approved: 'Mudança de saída aprovada',
+  departure_rejected: 'Mudança de saída rejeitada',
+  departure_received: 'Entrega incluída na saída',
+  departure_released: 'Saída liberada pelo gestor',
 };

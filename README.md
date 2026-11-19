@@ -73,6 +73,7 @@ No SQL Editor do **novo projeto**, aplique uma vez e nesta ordem:
 4. `supabase/migrations/202611180004_driver_routes.sql`
 5. `supabase/migrations/202611180005_distribution.sql`
 6. `supabase/migrations/202611180006_route_proximity.sql`
+7. `supabase/migrations/202611180007_delivery_departures.sql`
 
 As migrations são versionadas e não devem ser reaplicadas manualmente. Alternativamente, vincule **explicitamente o novo projeto** pelo Supabase CLI e use `supabase db push`. Não há comandos que escolham um projeto remoto automaticamente neste repositório.
 
@@ -107,7 +108,7 @@ Abra `http://localhost:3000`. Após mudar variáveis, reinicie o servidor. Para 
 
 ### Conferência de rotas pelo motorista
 
-O motorista começa em **Seu caminho.** e consulta apenas rotas próprias, liberadas e com pedidos. Os rótulos **ROTA 1** a **ROTA 15** são numeração da tela. Quando houver mais rotas cadastradas, o seletor de grupos dá acesso às demais. Abrir uma rota mostra todos os pedidos na sequência salva. O botão **Iniciar ROTA X** aparece depois da lista e pede confirmação. Em **Lista**, cada rota pode ser expandida, com acesso ao mapa e à sequência.
+O motorista começa em **Seu caminho.** e vê os cartões de suas entregas autorizadas, mesmo quando pertencem a rotas diferentes. Abra o cartão para ver os detalhes, solicitar a segunda saída ou acessar o mapa e a sequência de uma rota liberada. O início continua exigindo confirmação. [Entregas, saídas e homologação](docs/SAIDAS.md)
 
 No CSV ou Excel, mapeie as colunas opcionais **Bairro**, **Valor da NF** e **Valor do pedido**. O XML preenche somente o total fiscal `total/ICMSTot/vNF` e o bairro do endereço escolhido. Valores ausentes aparecem como **Valor não informado**. Os dois valores também saem em colunas distintas na exportação Excel.
 
@@ -127,7 +128,7 @@ O gestor pode selecionar uma entrega pendente e abrir **Revisar agrupamento**. A
 ### Motorista
 
 1. Entre com sua conta: apenas rotas próprias e liberadas são retornadas pelo banco.
-2. Escolha uma rota. Os cartões mostram quantidade de entregas e região.
+2. Abra o cartão de uma entrega e selecione **Abrir rota e sequência** para consultar o percurso de uma rota liberada.
 3. Clique em **Escolher sequência**. Toque em marcadores ou cartões e use **Escolher na sequência** para montar primeira, segunda, terceira parada etc. Paradas não escolhidas continuam no fim, na ordem anterior; concluídas preservam suas posições.
 4. Alternativamente, use subir/descer ou arraste os cartões no computador. No celular, os botões evitam depender de arrastar e soltar.
 5. Use **Salvar sequência**. A ordem só é confirmada após sucesso no banco. O sistema alerta ao tentar sair ou recarregar com edição pendente. Se outro usuário alterou a rota, será solicitado recarregar.
