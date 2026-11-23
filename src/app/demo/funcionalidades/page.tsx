@@ -1,7 +1,10 @@
-export default function DemoFeatures() {
+import { pilotPage, selectsGuarulhos } from '@/lib/guarulhos-pilot';
+
+export default async function DemoFeatures({ searchParams }: PageProps<'/demo/funcionalidades'>) {
+  const guarulhos = selectsGuarulhos((await searchParams).mapa);
   return (
     <main className="demo-guide">
-      <a href="/demo" className="text-btn">
+      <a href={guarulhos ? pilotPage : '/demo'} className="text-btn">
         ← Voltar à demonstração
       </a>
       <span className="eyebrow">O QUE VOCÊ ESTÁ TESTANDO</span>

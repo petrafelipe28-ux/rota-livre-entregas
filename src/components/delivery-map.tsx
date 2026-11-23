@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { Map as LMap } from 'leaflet';
 import dynamic from 'next/dynamic';
 import { statusLabel, type Delivery } from '@/lib/types';
@@ -7,7 +7,7 @@ import { verifiedDeliveryCoordinates } from '@/lib/driver-routes';
 import { mapTileSource } from '@/lib/map-config';
 import { isDemo } from '@/lib/demo';
 import { MapPin, LocateFixed, Layers, AlertCircle } from 'lucide-react';
-import { isGuarulhosPilot } from '@/lib/guarulhos-pilot';
+import { GuarulhosMapMode } from './demo-map-mode';
 import 'leaflet/dist/leaflet.css';
 
 const GuarulhosMap = dynamic(() => import('./guarulhos-map'), {
@@ -24,7 +24,7 @@ export type DeliveryMapProps = {
 };
 
 export default function DeliveryMap(props: DeliveryMapProps) {
-  return isGuarulhosPilot() ? <GuarulhosMap {...props} /> : <LeafletMap {...props} />;
+  return useContext(GuarulhosMapMode) ? <GuarulhosMap {...props} /> : <LeafletMap {...props} />;
 }
 
 function LeafletMap({

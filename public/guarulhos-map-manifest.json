@@ -1,0 +1,11 @@
+{
+  "region": "BR-SP-Guarulhos",
+  "version": "2026-11-23",
+  "publishedAt": "2026-11-23T09:06:05Z",
+  "url": "/guarulhos/20261123.pmtiles",
+  "bytes": 28619143,
+  "sha256": "35bb38046b35234242e228f51d21300da68b586145d409a60789f2a653d2902c",
+  "minimumReader": 1,
+  "license": "ODbL-1.0",
+  "attribution": "© OpenStreetMap contributors · Protomaps"
+}

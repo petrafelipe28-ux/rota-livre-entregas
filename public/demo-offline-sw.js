@@ -9,7 +9,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin || request.headers.has('range')) return;
 
-  if (request.mode === 'navigate' && url.pathname === '/demo' && url.search === '?mapa=guarulhos') {
+  if (request.mode === 'navigate' && url.pathname === '/demo' && url.searchParams.get('mapa') === 'guarulhos') {
     event.respondWith((async () => {
       const saved = await caches.match(pilot, { cacheName });
       if (!saved) return fetch(request);

@@ -1,10 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { mapTileSource } from './lib/map-config';
+import { selectsGuarulhos } from './lib/guarulhos-pilot';
 
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const demo = request.nextUrl.pathname === '/demo' || request.nextUrl.pathname.startsWith('/demo/');
-  const pilot = request.nextUrl.pathname === '/demo' && request.nextUrl.searchParams.get('mapa') === 'guarulhos';
+  const pilot = request.nextUrl.pathname === '/demo' && selectsGuarulhos(request.nextUrl.searchParams.get('mapa'));
   const dev = process.env.NODE_ENV === 'development';
   const connections = dev || !demo || pilot ? ["'self'"] : ["'none'"];
   const images = ["'self'", 'data:', 'blob:'];

@@ -1,19 +1,20 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import maplibregl, { type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
-import { FileSource, PMTiles, Protocol } from 'pmtiles';
+import { PMTiles, Protocol } from 'pmtiles';
 import { LocateFixed, MapPin } from 'lucide-react';
 import type { DeliveryMapProps } from './delivery-map';
-import { demoStore } from '@/lib/demo';
+import { demoStore, guarulhosDeliveriesSyncTime, saveGuarulhosDeliveries } from '@/lib/demo';
 import { verifiedDeliveryCoordinates } from '@/lib/driver-routes';
-import { prepareOffline, removeOfflinePackage, storedMap, storedPackage, type OfflinePackage } from '@/lib/guarulhos-offline';
-import { pilotArchive, pilotBytes } from '@/lib/guarulhos-pilot';
+import { checkMap, ensureOfflineShell, installMap, mapStateKey, prepareOfflineShell, readCartography, recoverMap, removeOfflinePackage, storedMap, type Cartography } from '@/lib/guarulhos-offline';
+import { initialMap, manifestPath, mapFile } from '@/lib/guarulhos-version';
+import { pilotSnapshot } from '@/lib/guarulhos-pilot';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 const protocol = new Protocol();
 maplibregl.addProtocol('pmtiles', protocol.tile);
 const bounds: maplibregl.LngLatBoundsLike = [[-46.610, -23.525], [-46.310, -23.290]];
-const center: maplibregl.LngLatLike = [-46.478, -23.427];
+const center: maplibregl.LngLatLike = [-46.531, -23.455];
 const layers: LayerSpecification[] = [
   { id: 'fundo', type: 'background', paint: { 'background-color': '#f2eee7' } },
   { id: 'parques', type: 'fill', source: 'base', 'source-layer': 'landuse',
@@ -51,21 +52,55 @@ function style(key: string): StyleSpecification {
 
 const megabytes = (size: number) => `${(size / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB`;
 
+async function verifyRendering(blob: Blob, digest: string) {
+  const source = mapFile(blob, `prova-${digest}`);
+  const key = source.source.getKey();
+  const element = document.createElement('div');
+  element.style.cssText = 'position:fixed;left:-400px;width:300px;height:240px;visibility:hidden';
+  document.body.append(element);
+  protocol.add(source);
+  let map: maplibregl.Map | undefined;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    map = new maplibregl.Map({ container: element, style: style(key), center: [-46.531, -23.468],
+      zoom: 14, interactive: false, attributionControl: false, fadeDuration: 0 });
+    const probe = map;
+    await new Promise<void>((resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error('O MapLibre não conseguiu abrir o novo mapa.')), 12_000);
+      probe.once('idle', () => {
+        if (probe.querySourceFeatures('base', { sourceLayer: 'roads' }).length) resolve();
+        else reject(new Error('O MapLibre não encontrou ruas no novo pacote.'));
+      });
+    });
+  } finally {
+    clearTimeout(timeout);
+    map?.remove();
+    protocol.tiles.delete(key);
+    element.remove();
+  }
+}
+
 export default function GuarulhosMap({ items, selected, nextId, onSelect, centerSelected }: DeliveryMapProps) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<maplibregl.Map | null>(null);
   const selection = useRef(onSelect);
   const [offline, setOffline] = useState(false);
-  const [saved, setSaved] = useState<OfflinePackage | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
+  const [maps, setMaps] = useState<Cartography>({});
+  const [syncedAt, setSyncedAt] = useState<string>();
+  const [progress, setProgress] = useState<{ phase: 'download' | 'validate'; percent: number }>();
+  const [checking, setChecking] = useState(false);
   const [readyMap, setReadyMap] = useState<maplibregl.Map | null>(null);
   const [mapError, setMapError] = useState('');
   const [error, setError] = useState('');
   const visible = items.filter((item) => verifiedDeliveryCoordinates(item));
   const ready = readyMap !== null;
-  const offlineWithoutPackage = offline && !saved;
+  const offlineWithoutPackage = offline && !maps.active;
+  const activeDigest = maps.active?.sha256;
 
   useEffect(() => { selection.current = onSelect; }, [onSelect]);
+  useEffect(() => {
+    if (ready && activeDigest && !offline && navigator.onLine) void ensureOfflineShell().catch(() => {});
+  }, [ready, activeDigest, offline]);
   useEffect(() => {
     let current: AbortController | undefined;
     const monitor = () => {
@@ -76,7 +111,7 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
       }
       const controller = new AbortController();
       current = controller;
-      void fetch(pilotArchive, {
+      void fetch(manifestPath, {
         method: 'HEAD', cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]),
       }).then((response) => {
         if (!controller.signal.aborted) setOffline(!response.ok || response.redirected);
@@ -85,15 +120,28 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
       });
     };
     monitor();
-    void storedPackage().then(setSaved).catch(() => setSaved(null));
+    const reload = () => {
+      void readCartography().then(setMaps).catch(() => {});
+      setSyncedAt(guarulhosDeliveriesSyncTime());
+    };
+    const changed = (event: StorageEvent) => {
+      if (event.key === mapStateKey || event.key === pilotSnapshot || event.key === null) reload();
+    };
+    reload();
     const timer = window.setInterval(monitor, 20_000);
     window.addEventListener('online', monitor);
     window.addEventListener('offline', monitor);
+    window.addEventListener('storage', changed);
+    window.addEventListener('guarulhos-cartography', reload);
+    window.addEventListener('guarulhos-deliveries-synced', reload);
     return () => {
       current?.abort();
       window.clearInterval(timer);
       window.removeEventListener('online', monitor);
       window.removeEventListener('offline', monitor);
+      window.removeEventListener('storage', changed);
+      window.removeEventListener('guarulhos-cartography', reload);
+      window.removeEventListener('guarulhos-deliveries-synced', reload);
     };
   }, []);
 
@@ -103,14 +151,16 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
     let localKey: string | undefined;
     async function open() {
       try {
-        const local = await storedMap().catch(() => undefined);
+        const state = await readCartography();
+        const local = await storedMap(state.active);
         if (disposed || !container.current) return;
+        setReadyMap(null);
         if (!local && offlineWithoutPackage) {
           setMapError('Prepare o mapa com internet para poder consultá-lo offline.');
           return;
         }
-        const remote = new URL(pilotArchive, location.origin).href;
-        const source = local ? new PMTiles(new FileSource(new File([local], 'guarulhos-local.pmtiles'))) : new PMTiles(remote);
+        const remote = new URL(state.available?.url ?? initialMap.url, location.origin).href;
+        const source = local && state.active ? mapFile(local, state.active.sha256) : new PMTiles(remote);
         if (local) localKey = source.source.getKey();
         protocol.add(source);
         const map = new maplibregl.Map({
@@ -128,9 +178,14 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
             setReadyMap(map);
           }
         });
+        let recovering = false;
         map.on('error', (event) => {
           if (!disposed && !map.isStyleLoaded() && !/glyph/i.test(event.error.message)) {
             setMapError('Base cartográfica indisponível. Consulte as paradas na lista.');
+            if (!recovering && state.active && state.previous) {
+              recovering = true;
+              void recoverMap(state.active.sha256).then(setMaps).catch(() => {});
+            }
           }
         });
         observer = new ResizeObserver(() => map.resize());
@@ -147,7 +202,7 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
       instance.current = null;
       if (localKey) protocol.tiles.delete(localKey);
     };
-  }, [saved, offlineWithoutPackage]);
+  }, [activeDigest, offlineWithoutPackage]);
 
   useEffect(() => {
     const map = instance.current;
@@ -169,27 +224,38 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
 
   async function prepare() {
     setError('');
-    setProgress(0);
+    setProgress({ phase: 'download', percent: 0 });
     try {
-      const pack = await prepareOffline(demoStore().offlineSnapshot(), setProgress);
+      const state = await installMap(setProgress, verifyRendering, prepareOfflineShell);
       setMapError('');
-      setReadyMap(null);
-      setSaved(pack);
+      setMaps(state);
+      const actor = demoStore().session()?.user.id;
+      if (actor) saveGuarulhosDeliveries(actor);
     } catch (problem) {
       setError(problem instanceof Error ? problem.name === 'QuotaExceededError'
         ? 'O navegador ficou sem espaço. Libere armazenamento e tente novamente.'
         : problem.message : 'Não foi possível preparar o mapa. Tente novamente.');
     } finally {
-      setProgress(null);
+      setProgress(undefined);
     }
   }
 
+  async function verify() {
+    setChecking(true);
+    setError('');
+    try { setMaps(await checkMap(true)); }
+    catch (problem) { setError((problem as Error).message); }
+    finally { setChecking(false); }
+  }
+
   async function remove() {
+    if (!window.confirm('Apagar a cartografia e os pedidos preparados neste navegador?')) return;
     try {
-      await removeOfflinePackage();
+      const state = await removeOfflinePackage();
       setMapError('');
       setReadyMap(null);
-      setSaved(null);
+      setMaps(state);
+      setSyncedAt(undefined);
     } catch {
       setError('Não foi possível apagar o pacote neste navegador.');
     }
@@ -203,13 +269,24 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
     </div>
     {mapError && <p className="notice error" role="alert">{mapError}</p>}
     <div className="guarulhos-offline">
+      <strong>Mapa offline de Guarulhos</strong>
       {offline && <strong>Modo offline</strong>}
-      <p>Paradas fictícias · somente consulta</p>
-      <p role="status">{saved ? `Mapa disponível offline · ${megabytes(saved.bytes)} no dispositivo. Última sincronização: ${new Date(saved.syncedAt).toLocaleString('pt-BR')}.`
-        : offline ? 'Nenhum pacote offline preparado.' : `Download estimado: 32 MB, incluindo ${megabytes(pilotBytes)} de cartografia.`}</p>
-      {progress !== null && <label>Preparação do mapa <progress max={100} value={progress} /> {progress}%</label>}
-      {saved ? <button type="button" className="btn secondary" onClick={remove}>Apagar pacote offline</button>
-        : <button type="button" className="btn secondary" disabled={offline || progress !== null || !ready} onClick={prepare}>Preparar mapa offline</button>}
+      <p>Cartografia real de Guarulhos · OpenStreetMap e Protomaps</p>
+      <p>Pedidos fictícios sem localização validada ficam na lista de paradas.</p>
+      <p role="status">{progress ? (progress.phase === 'validate' ? 'Validando a cartografia…' : 'Baixando cartografia…')
+        : checking ? 'Verificando atualização…' : error ? 'Erro na atualização.' : maps.available && maps.active ? 'Atualização disponível.'
+          : maps.active && maps.lastCheck && !offline ? 'Mapa atualizado.' : maps.active ? 'Mapa disponível offline.' : 'Nenhum pacote offline preparado.'}</p>
+      <p>{maps.active ? `Versão instalada ${maps.active.version} · ${megabytes(maps.active.bytes)}` : 'Versão instalada —'}</p>
+      <p>Última verificação {maps.lastCheck ? new Date(maps.lastCheck).toLocaleString('pt-BR') : '—'}</p>
+      <p>Última sincronização das entregas {syncedAt ? new Date(syncedAt).toLocaleString('pt-BR') : '—'}</p>
+      {(!maps.active || maps.available) && <p>Espaço estimado {megabytes((maps.available ?? initialMap).bytes + (maps.active ? 0 : 5_000_000))}</p>}
+      {progress && <label>Preparação do mapa <progress max={100} value={progress.percent} /> {progress.percent}%</label>}
+      <button type="button" className="btn secondary" disabled={offline || !!progress || checking} onClick={verify}>Verificar atualização</button>
+      {(!maps.active || maps.available) && <button type="button" className="btn secondary"
+        disabled={offline || !!progress || checking || !ready} onClick={prepare}>
+        {maps.active ? 'Baixar atualização' : 'Preparar mapa offline'}
+      </button>}
+      {maps.active && <button type="button" className="btn secondary" disabled={!!progress || checking} onClick={remove}>Apagar mapa offline</button>}
       {error && <p className="notice error" role="alert">{error}</p>}
       {items.length > visible.length && <p>{items.length - visible.length} entrega(s) sem coordenadas verificadas. Consulte a lista.</p>}
     </div>

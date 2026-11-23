@@ -30,7 +30,9 @@ import {
 } from 'lucide-react';
 import type { User as AuthUser } from '@supabase/supabase-js';
 import { allRows, configured, db, rpc } from '@/lib/supabase';
-import { demoStore, DEMO_MANAGER } from '@/lib/demo';
+import { demoStore, DEMO_MANAGER, saveGuarulhosDeliveries } from '@/lib/demo';
+import { isGuarulhosPilot, pilotGuide, pilotPage, pilotProfile } from '@/lib/guarulhos-pilot';
+import { checkMap, readCartography } from '@/lib/guarulhos-offline';
 import type { Profile, Route, Delivery, DeliveryDeparture, DepartureOrder, Vehicle } from '@/lib/types';
 import { statusLabel, routeLabel } from '@/lib/types';
 import { downloadDeliveries, exportRows } from '@/lib/delivery-export';
@@ -166,9 +168,17 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     } = db().auth.onAuthStateChange((_event, session) => {
       accept(session?.user ?? null);
     });
+    const syncDemoProfile = (event: StorageEvent) => {
+      if (event.key !== pilotProfile || !isGuarulhosPilot()) return;
+      const actor = event.newValue || null;
+      const store = demoStore();
+      if ((store.session()?.user.id ?? null) !== actor) store.choose(actor);
+    };
+    window.addEventListener('storage', syncDemoProfile);
     return () => {
       active = false;
       subscription.unsubscribe();
+      window.removeEventListener('storage', syncDemoProfile);
     };
   }, [demo, clearOperation]);
   useEffect(() => {
@@ -194,12 +204,14 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
         throw new Error(
           'Seu acesso foi desativado. Entre em contato com o gestor.',
         );
-      const [r, d, v, people, orders] = await Promise.all([
+      const pilot = isGuarulhosPilot();
+      const [r, d, v, people, orders, pilotDepartures] = await Promise.all([
         allRows<Route>('routes', 'planned_date'),
         allRows<Delivery>('deliveries', 'id'),
         allRows<Vehicle>('vehicles'),
         p.role === 'manager' ? allRows<Profile>('profiles') : Promise.resolve([p]),
         p.role === 'driver' ? db().rpc('get_departure_orders') : Promise.resolve(null),
+        pilot ? allRows<DeliveryDeparture>('delivery_departures') : Promise.resolve(null),
       ]);
       if (currentAuthId.current !== authUser.id) return;
       setProfile(p);
@@ -208,7 +220,17 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       setVehicles(v);
       setDrivers(people);
       setDepartureOrders(orders && !orders.error ? orders.data ?? [] : null);
+      if (pilotDepartures) setDriverDepartures(pilotDepartures);
       setRouteId((current) => r.some((route) => route.id === current) ? current : null);
+      if (pilot && navigator.onLine) {
+        void readCartography().then((map) => {
+          if (!map.active) return;
+          return fetch(pilotPage, { method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(4000) })
+            .then((response) => {
+              if (response.ok && currentAuthId.current === authUser.id) saveGuarulhosDeliveries(authUser.id);
+            });
+        }).catch(() => {});
+      }
     } catch (e) {
       if (currentAuthId.current === authUser.id) {
         clearOperation();
@@ -222,6 +244,31 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     if (!authUser) return;
     const timer = window.setTimeout(() => void refresh(), 0);
     return () => window.clearTimeout(timer);
+  }, [authUser, refresh]);
+  useEffect(() => {
+    if (!authUser || !isGuarulhosPilot()) return;
+    const check = () => {
+      if (navigator.onLine && document.visibilityState === 'visible') void checkMap().catch(() => {});
+    };
+    const reconnect = async () => {
+      if (!navigator.onLine || demoStore().session()?.user.id !== authUser.id) return;
+      try {
+        const response = await fetch(pilotPage, { method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(4000) });
+        if (!response.ok || demoStore().session()?.user.id !== authUser.id) return;
+        demoStore().refreshGuarulhos();
+        await refresh();
+        check();
+      } catch { /* Preserva a consulta preparada enquanto a origem estiver indisponível. */ }
+    };
+    const timer = window.setInterval(check, 60 * 60 * 1000);
+    window.addEventListener('focus', check);
+    window.addEventListener('online', reconnect);
+    void reconnect();
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', check);
+      window.removeEventListener('online', reconnect);
+    };
   }, [authUser, refresh]);
   const selected = routes.find((r) => r.id === routeId);
   const driverGroups = useMemo(
@@ -584,12 +631,13 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             </button>
             <a
               className="btn secondary"
-              href="/demo/funcionalidades"
+              href={isGuarulhosPilot() ? pilotGuide : '/demo/funcionalidades'}
               target="_blank"
               rel="noreferrer"
             >
               Demo × banco real
             </a>
+            {!isGuarulhosPilot() && <a className="btn secondary" href={pilotPage}>Mapa de Guarulhos</a>}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- O acesso real precisa carregar um documento com a CSP da sessão real. */}
             <a className="demo-exit" href="/">
               Acesso real

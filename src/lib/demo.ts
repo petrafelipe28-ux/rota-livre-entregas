@@ -3,7 +3,7 @@ import type { Delivery, DeliveryDeparture, DepartureOrder, DepartureRequest, Dri
 import { duplicateKeys, type ImportRow } from './imports';
 import { samePlanningDay } from './driver-routes';
 import { buildDepartureGroups, departureRouteVersions, editableDepartureDeliveries } from './delivery-departures';
-import { isGuarulhosPilot, pilotSnapshot } from './guarulhos-pilot';
+import { isGuarulhosPilot, pilotProfile, pilotSnapshot } from './guarulhos-pilot';
 
 // Exclusivo de /demo. Não cria conexão HTTP, sessão Supabase ou usuários reais.
 export const DEMO_KEY = 'rota-livre:demo:v1';
@@ -194,19 +194,16 @@ export function seedGuarulhosDemo(): DemoState {
   state.delivery_departures = [wave];
   state.events = state.events.filter((event) => event.route_id === first.id || event.route_id === bruno.id);
   const stops = [
-    ['Centro', -23.468, -46.531], ['Vila Galvão', -23.458, -46.561],
-    ['Taboão', -23.425, -46.504], ['Centro', null, null],
-    ['Cumbica', -23.455, -46.468], ['Bonsucesso', -23.417, -46.401],
-    ['Jardim Presidente Dutra', -23.424, -46.442], ['Cumbica', -23.452, -46.477],
-    ['Taboão', -23.419, -46.506],
+    'Centro', 'Vila Galvão', 'Taboão', 'Centro', 'Cumbica', 'Bonsucesso',
+    'Jardim Presidente Dutra', 'Cumbica', 'Taboão',
   ] as const;
   state.deliveries = state.deliveries.filter((delivery) => delivery.route_id === first.id || delivery.route_id === bruno.id)
     .map((delivery, index) => {
-      const [district, lat, lng] = stops[index];
       const future = index === 4 || index === 5;
       return { ...delivery, route_id: future ? second.id : delivery.route_id,
-        position: future ? index - 3 : delivery.position, district, lat, lng, address_verified: lat !== null,
-        address: `Via demonstrativa ${index + 1}, endereço fictício`, city: 'Guarulhos' };
+        position: future ? index - 3 : delivery.position, district: stops[index], lat: null, lng: null,
+        address_verified: false, address_note: 'Pedido fictício sem ponto de entrega georreferenciado.',
+        address: `Endereço fictício ${index + 1}, somente para consulta`, city: 'Guarulhos' };
     });
   const id = (position: number) => `demo-stop-0-${position}`;
   const saved = [id(2), id(0), id(1), id(3)];
@@ -249,6 +246,12 @@ export class DemoStore {
       /* Dados locais inválidos não impedem reiniciar o cenário. */
     }
     this.state = saved ?? (pilot ? seedGuarulhosDemo() : seedDemo());
+    if (pilot) {
+      this.state.deliveries = this.state.deliveries.map((delivery) => ({
+        ...delivery, lat: null, lng: null, address_verified: false,
+        address_note: 'Pedido fictício sem ponto de entrega georreferenciado.',
+      }));
+    }
     const draft = pilot ? undefined : saved?.routes.find((route) => route.id === 'demo-route-draft');
     if (draft?.state === 'planned' && !draft.released && !this.state.deliveries.some((item) => item.id === 'demo-stop-3-0')) {
       const sample = seedDemo().deliveries.find((item) => item.id === 'demo-stop-3-0')!;
@@ -294,6 +297,10 @@ export class DemoStore {
   choose(id: string | null) {
     if (id && !this.state.profiles.some((p) => p.id === id && p.active))
       throw new Error('Perfil demonstrativo indisponível.');
+    if (this.pilot && typeof window !== 'undefined' && !navigator.onLine && id !== this.state.actor) {
+      this.state = { ...this.state, routes: [], deliveries: [], events: [], vehicles: [],
+        delivery_departures: [], delivery_departure_requests: [], departureOrders: [] };
+    }
     this.state.actor = id;
     this.persist();
     this.listeners.forEach((fn) => fn(this.session()));
@@ -305,7 +312,23 @@ export class DemoStore {
   }
   offlineSnapshot() {
     if (!this.pilot) throw new Error('Pacote disponível apenas no piloto fictício.');
-    return JSON.stringify(this.state);
+    const { actor } = this.state;
+    if (!this.session()) throw new Error('Selecione um perfil demonstrativo ativo.');
+    return JSON.stringify({
+      ...this.state,
+      routes: this.select('routes'), deliveries: this.select('deliveries'),
+      vehicles: this.select('vehicles'), events: this.select('events'),
+      delivery_departures: this.select('delivery_departures'),
+      delivery_departure_requests: this.select('delivery_departure_requests'),
+      departureOrders: this.state.departureOrders.filter((order) => order.driver_id === actor),
+      cargoLimits: {},
+    });
+  }
+  refreshGuarulhos() {
+    if (!this.pilot) return;
+    const actor = this.state.actor;
+    this.state = { ...seedGuarulhosDemo(), actor };
+    this.listeners.forEach((fn) => fn(this.session()));
   }
   private ensureDemoWritable() {
     if (this.pilot) throw new Error('O piloto de Guarulhos é somente para consulta.');
@@ -930,26 +953,59 @@ class DemoQuery implements PromiseLike<{
   }
 }
 let singleton: DemoStore | undefined;
+let guarulhosStore: DemoStore | undefined;
 export function demoStore() {
   if (!isDemo()) throw new Error('Demonstração disponível somente em /demo.');
   if (!isGuarulhosPilot()) return (singleton ??= new DemoStore(window.localStorage));
-  return (singleton ??= new DemoStore({
+  return (guarulhosStore ??= new DemoStore({
     getItem() {
+      window.localStorage.removeItem('rota-livre:guarulhos:v1:saidas');
+      const pilot = seedGuarulhosDemo();
+      const actor = window.localStorage.getItem(pilotProfile) ?? pilot.actor;
       const snapshot = window.localStorage.getItem(pilotSnapshot);
-      const actor = window.localStorage.getItem(`${pilotSnapshot}:perfil`);
-      const state: DemoState = snapshot ? JSON.parse(snapshot) : seedGuarulhosDemo();
-      if (actor !== null) state.actor = actor || null;
+      if (!navigator.onLine && snapshot) {
+        const saved = JSON.parse(snapshot) as { actor: string; state: DemoState };
+        if (saved.actor === actor) return JSON.stringify(saved.state);
+      }
+      const state = navigator.onLine ? pilot : { ...pilot, routes: [], deliveries: [], events: [],
+        delivery_departures: [], departureOrders: [] };
+      state.actor = actor || null;
       return JSON.stringify(state);
     },
     setItem(_key, value) {
-      window.localStorage.setItem(`${pilotSnapshot}:perfil`, JSON.parse(value).actor ?? '');
+      const actor = JSON.parse(value).actor ?? '';
+      const previous = window.localStorage.getItem(pilotProfile) ?? 'demo-driver-ana';
+      if (!actor || actor !== previous) window.localStorage.removeItem(pilotSnapshot);
+      window.localStorage.setItem(pilotProfile, actor);
     },
   }, true));
 }
-let client: SupabaseClient | undefined;
+
+export function saveGuarulhosDeliveries(actor: string) {
+  if (!isGuarulhosPilot() || !navigator.onLine || demoStore().session()?.user.id !== actor
+    || (window.localStorage.getItem(pilotProfile) ?? 'demo-driver-ana') !== actor) return;
+  window.localStorage.setItem(pilotSnapshot, JSON.stringify({
+    actor, syncedAt: new Date().toISOString(), state: JSON.parse(demoStore().offlineSnapshot()),
+  }));
+  window.dispatchEvent(new Event('guarulhos-deliveries-synced'));
+}
+
+export function guarulhosDeliveriesSyncTime() {
+  const raw = window.localStorage.getItem(pilotSnapshot);
+  if (!raw) return undefined;
+  try {
+    const saved = JSON.parse(raw) as { actor: string; syncedAt?: string };
+    return saved.actor === demoStore().session()?.user.id ? saved.syncedAt : undefined;
+  } catch {
+    return undefined;
+  }
+}
+const demoClients = new WeakMap<DemoStore, SupabaseClient>();
 export function demoClient(): SupabaseClient {
   const store = demoStore();
-  return (client ??= {
+  const existing = demoClients.get(store);
+  if (existing) return existing;
+  const client = {
     from: (table: keyof Tables) => {
       const q = new DemoQuery(store, table);
       return Object.assign(q, { insert: (row: Row) => q.insertRow(row) });
@@ -994,5 +1050,7 @@ export function demoClient(): SupabaseClient {
         ),
       }),
     },
-  } as unknown as SupabaseClient);
+  } as unknown as SupabaseClient;
+  demoClients.set(store, client);
+  return client;
 }
