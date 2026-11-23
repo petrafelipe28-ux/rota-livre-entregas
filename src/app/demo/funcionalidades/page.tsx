@@ -106,7 +106,7 @@ export default function DemoFeatures() {
           para a gestora para acompanhar os indicadores.
         </li>
         <li>
-          Como Marina, abra “Saídas e solicitações” e use “Próxima saída” no
+          Como Marina, abra “Saída dos motoristas” e use “Próxima saída” no
           cartão da rota em preparação. Informe o motivo e confirme. Consulte o
           pedido em “Próximas saídas” e troque para Ana para mover o pedido mais uma vez.
         </li>

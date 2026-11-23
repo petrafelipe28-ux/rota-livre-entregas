@@ -79,7 +79,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
           </div>
         </div>
         <small className="auth-footer">
-          ROTA LIVRE <span>O próximo destino é você quem escolhe.</span>
+          ROTAS <span>O próximo destino é você quem escolhe.</span>
         </small>
       </section>
       <section className="auth-form">

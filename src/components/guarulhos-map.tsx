@@ -14,20 +14,20 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 const protocol = new Protocol();
 maplibregl.addProtocol('pmtiles', protocol.tile);
 const bounds: maplibregl.LngLatBoundsLike = [[-46.610, -23.525], [-46.310, -23.290]];
-const center: maplibregl.LngLatLike = [-46.531, -23.455];
+const center: maplibregl.LngLatLike = [-46.510, -23.454];
 const layers: LayerSpecification[] = [
-  { id: 'fundo', type: 'background', paint: { 'background-color': '#f2eee7' } },
+  { id: 'fundo', type: 'background', paint: { 'background-color': '#f5f3ee' } },
   { id: 'parques', type: 'fill', source: 'base', 'source-layer': 'landuse',
     filter: ['in', ['get', 'kind'], ['literal', ['park', 'forest', 'nature_reserve', 'wood', 'grass', 'recreation_ground']]],
-    paint: { 'fill-color': '#dae5cd' } },
+    paint: { 'fill-color': '#c9dfba' } },
   { id: 'agua', type: 'fill', source: 'base', 'source-layer': 'water',
-    filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#bddbe8' } },
+    filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#b6d9ea' } },
   { id: 'edificios', type: 'fill', source: 'base', 'source-layer': 'buildings', minzoom: 14,
-    paint: { 'fill-color': '#e6ded2' } },
+    paint: { 'fill-color': '#e8e3dc' } },
   { id: 'ruas-contorno', type: 'line', source: 'base', 'source-layer': 'roads', minzoom: 11,
-    paint: { 'line-color': '#c7bba9', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 16, 5] } },
+    paint: { 'line-color': '#d8d2c8', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 16, 5] } },
   { id: 'ruas', type: 'line', source: 'base', 'source-layer': 'roads', minzoom: 10,
-    paint: { 'line-color': ['match', ['get', 'kind'], 'highway', '#eeb370', 'major_road', '#f8d8a4', '#fffdfa'],
+    paint: { 'line-color': ['match', ['get', 'kind'], 'highway', '#edba66', 'major_road', '#f5dba2', '#fffdfa'],
       'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.6, 16, 4] } },
   { id: 'nomes-vias', type: 'symbol', source: 'base', 'source-layer': 'roads', minzoom: 13,
     filter: ['has', 'name'],
@@ -164,12 +164,12 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
         if (local) localKey = source.source.getKey();
         protocol.add(source);
         const map = new maplibregl.Map({
-          container: container.current, style: style(source.source.getKey()), center, zoom: 11.2,
+          container: container.current, style: style(source.source.getKey()), center, zoom: 11.65,
           minZoom: 10, maxZoom: 17, maxBounds: bounds, attributionControl: false,
           dragRotate: false, pitchWithRotate: false, fadeDuration: 0,
         });
         instance.current = map;
-        map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+        map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
         map.addControl(new maplibregl.ScaleControl(), 'bottom-left');
         map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
         map.once('load', () => {
@@ -265,7 +265,7 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
     <div className="map-canvas" ref={container} aria-label="Mapa de ruas de Guarulhos e paradas fictícias" data-map-ready={ready} />
     <div className="map-heading">
       <span><MapPin size={17} /> Guarulhos</span>
-      <button className="icon-btn" type="button" aria-label="Visão geral de Guarulhos" onClick={() => instance.current?.jumpTo({ center, zoom: 11.2 })}><LocateFixed size={19} /></button>
+      <button className="icon-btn" type="button" aria-label="Visão geral de Guarulhos" onClick={() => instance.current?.jumpTo({ center, zoom: 11.65 })}><LocateFixed size={19} /></button>
     </div>
     {mapError && <p className="notice error" role="alert">{mapError}</p>}
     <div className="guarulhos-offline">

@@ -551,7 +551,7 @@ export class DemoStore {
       this.manager();
       if (route.state !== 'planned')
         throw new Error('Somente rotas planejadas podem ser redistribuídas.');
-      if (route.departure_id) throw new Error('Libere a saída na área Saídas e solicitações.');
+      if (route.departure_id) throw new Error('Libere a saída na área Saída dos motoristas.');
       if (
         !this.state.profiles.some(
           (p) => p.id === a.p_driver && p.role === 'driver' && p.active,

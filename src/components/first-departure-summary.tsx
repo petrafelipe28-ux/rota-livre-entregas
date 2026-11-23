@@ -1,7 +1,7 @@
-﻿'use client';
+'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Receipt, Route as RouteIcon } from 'lucide-react';
+import { Package, Receipt, Route as RouteIcon } from 'lucide-react';
 import { displayPlannedDate } from '@/lib/delivery-display';
 import { displayCents } from '@/lib/driver-operation';
 import { invoiceCents, type DepartureFinancialSummary } from '@/lib/first-departure-summary';
@@ -18,10 +18,11 @@ export default function DriverDepartureSummary({ routes, deliveries, departures,
   selectedDate, selectedNumber, knownLimit }: Props) {
   const scoped = useMemo(() => routes.filter(r => (!driverId || r.driver_id === driverId) &&
     (!selectedDate || r.planned_date === selectedDate)), [routes, driverId, selectedDate]);
-  const [remote, setRemote] = useState<Record<string, DepartureFinancialSummary[]>>({});
+  const [loaded, setLoaded] = useState<{ routes: Route[]; limit?: number | null; summaries: Record<string, DepartureFinancialSummary[]> }>();
+  const remote = loaded && loaded.routes === scoped && loaded.limit === knownLimit ? loaded.summaries : {};
   useEffect(() => {
     let active = true;
-    setRemote({});
+
     const keys = new Set(scoped.map(r => JSON.stringify([r.driver_id, r.planned_date])));
     void Promise.all([...keys].map(async key => {
       const [id, date] = JSON.parse(key);
@@ -29,7 +30,7 @@ export default function DriverDepartureSummary({ routes, deliveries, departures,
         const result = await rpc('get_departure_financial_summaries', { p_driver: id, p_date: date });
         return [key, result] as const;
       } catch { return [key, []] as const; }
-    })).then(entries => { if (active) setRemote(Object.fromEntries(entries)); });
+    })).then(entries => { if (active) setLoaded({ routes: scoped, limit: knownLimit, summaries: Object.fromEntries(entries) }); });
     return () => { active = false; };
   }, [scoped, knownLimit]);
 
@@ -54,9 +55,15 @@ export default function DriverDepartureSummary({ routes, deliveries, departures,
       alerts.add((people?.find(p => p.id === r.driver_id)?.name ?? r.name) + ' · ' + displayPlannedDate(r.planned_date) + ' · ' + n + 'ª saída acima do limite.');
     }
   }
+  const ordered = [...groups.keys()].sort((a, b) => a - b);
+  const cards = [0, ...ordered.filter(n => n <= 2), ...(!driverId ? ['count' as const] : []), ...ordered.filter(n => n > 2)];
   return <section aria-label="Indicadores financeiros">
     <div className="dashboard-stats financial-stats">
-      {[0, ...[...groups.keys()].sort((a,b) => a-b)].map(n => {
+      {cards.map(n => {
+        if (n === 'count') return <article key={n} className="panel dashboard-stat">
+          <span className="stat-icon"><Package size={20}/></span>
+          <small>Total de entregas</small><strong>{rows.length}</strong>
+        </article>;
         const items = n ? groups.get(n)! : rows;
         const value = invoiceCents(items);
         const cap = knownLimit ?? individual?.find(s => s.number === n)?.limit_cents;

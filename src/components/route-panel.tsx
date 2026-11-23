@@ -108,8 +108,6 @@ export default function RoutePanel({
     [formError, setFormError] = useState('');
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const listDetail = useRef<HTMLDivElement>(null);
-  const mapColumn = useRef<HTMLDivElement>(null);
-  const mobileBackButton = useRef<HTMLButtonElement>(null);
   const reviewingDeparture = !!departureMap;
   const readOnlyPilot = isGuarulhosPilot();
   if (sourceItems !== items) {
@@ -119,12 +117,7 @@ export default function RoutePanel({
     setChosen([]);
   }
   useEffect(() => {
-    if (reviewingDeparture && window.matchMedia('(max-width: 760px)').matches) {
-      mapColumn.current?.scrollIntoView({ block: 'start' });
-      mobileBackButton.current?.focus({ preventScroll: true });
-      return;
-    }
-    reviewHeading.current?.focus();
+    reviewHeading.current?.focus({ preventScroll: reviewingDeparture });
   }, [reviewingDeparture, initialDeliveryId]);
   useEffect(() => {
     if (selected && !mapVisible) listDetail.current?.focus();
@@ -672,10 +665,10 @@ export default function RoutePanel({
           )}
         </div>
         {mapVisible && (
-          <div className="map-column" ref={mapColumn}>
+          <div className="map-column">
             {departureMap && (
               <div className="driver-map-controls">
-                <button type="button" className="btn secondary" ref={mobileBackButton} onClick={departureMap.back}>
+                <button type="button" className="btn secondary" onClick={departureMap.back}>
                   <ArrowLeft size={17} aria-hidden="true" /> Voltar às minhas entregas
                 </button>
                 <select aria-label="Selecionar saída no mapa" value={departureMap.groupKey} onChange={(event) => departureMap.changeGroup(event.target.value)}>

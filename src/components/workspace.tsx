@@ -23,7 +23,7 @@ import {
   X,
   ShieldCheck,
   CalendarDays,
-  Navigation,
+
   ChevronDown,
   User,
   WifiOff,
@@ -63,7 +63,7 @@ const navItems: {
   { id: 'routes', label: 'Minhas entregas', icon: RouteIcon },
   { id: 'import', label: 'Importar entregas', icon: Upload, manager: true },
   { id: 'drivers', label: 'Motoristas', icon: Users, manager: true },
-  { id: 'departures', label: 'Saídas e solicitações', icon: Package, manager: true },
+  { id: 'departures', label: 'Saída dos motoristas', icon: Package, manager: true },
 ];
 function subscribeOnline(update: () => void) {
   window.addEventListener('online', update);
@@ -458,7 +458,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   const names: Record<Page, string> = {
     overview: 'Visão geral',
     routes: manager ? 'Rotas de entrega' : 'Minhas entregas',
-    departures: 'Saídas e solicitações',
+    departures: 'Saída dos motoristas',
     import: 'Importar entregas',
     drivers: 'Motoristas',
     vehicles: 'Veículos',
@@ -470,7 +470,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       : page === 'routes'
         ? manager
           ? 'Rotas dos motoristas'
-          : 'Seu caminho.'
+          : 'Minhas entregas'
         : names[page];
   function changePage(p: Page, originalRouteId?: string) {
     if (!discardAllowed()) return;
@@ -601,8 +601,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
         </div>
       )}
       <aside className={'sidebar ' + (menu ? 'is-open' : '')}>
-        <Logo light />
-        <span className="sidebar-caption">ESPAÇO DE TRABALHO</span>
+        <Logo light full />
+        <span className="sidebar-caption">{manager ? 'PAINEL DO GESTOR' : 'PAINEL DO MOTORISTA'}</span>
         <nav aria-label="Navegação principal">
           {navItems
             .filter((n) => !n.manager || manager)
@@ -620,20 +620,6 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               </button>
             ))}
         </nav>
-        <div className="sidebar-note">
-          <span className="sidebar-note-icon">
-            <Navigation size={21} />
-          </span>
-          <h3>
-            A próxima parada
-            <br />é você quem escolhe.
-          </h3>
-          <p>
-            Liberdade para planejar.
-            <br />
-            Controle para entregar.
-          </p>
-        </div>
         <div className="sidebar-bottom">
           <button
             className={'nav-item ' + (page === 'settings' ? 'active' : '')}
@@ -664,7 +650,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             >
               <Menu size={22} />
             </button>
-            <span>Operação</span>
+            <span>Rotas</span>
             <ChevronRight size={14} />
             <strong>{names[page]}</strong>
           </div>
@@ -694,7 +680,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             </button>
           </div>
         </header>
-        <main className="main-content">
+        <main className="main-content" data-page={page}>
           {!online && (
             <div className="notice warning" role="alert">
               <WifiOff size={18} />
@@ -704,15 +690,9 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           )}
           {!reviewingDriverRoute && !reviewingOperation && <div className="page-heading">
             <div>
-              {manager && <span className="eyebrow">CONTROLE COM CLAREZA</span>}
+
               <h1>{title}</h1>
-              <p>
-                {page === 'routes'
-                  ? `Olá, ${profile.name.split(' ')[0]}. ${manager ? 'Organize as entregas e acompanhe sua equipe.' : 'Confira suas entregas e organize as saídas.'}`
-                  : page === 'overview'
-                    ? 'Acompanhe o que importa e mantenha as entregas em movimento.'
-                    : 'Tudo o que sua operação precisa, organizado e acessível.'}
-              </p>
+              {page === 'routes' && <p>{manager ? 'Organize as entregas e acompanhe sua equipe.' : 'Confira suas entregas e organize as saídas.'}</p>}
             </div>
             <div className="heading-actions">
               <button
@@ -727,7 +707,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                 <RefreshCw size={18} />
               </button>
               {manager && page === 'routes' && (
-                <button className="btn secondary" onClick={() => changePage('departures')}>Saídas e solicitações</button>
+                <button className="btn secondary" onClick={() => changePage('departures')}>Saída dos motoristas</button>
               )}
               {manager && ['routes', 'overview'].includes(page) && (
                 <button
@@ -1180,7 +1160,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           )}
           <footer className="content-footer">
             <span>
-              Rota Livre <span>•</span> Cada parada importa.
+              Rotas <span>•</span> Grupo Petra
             </span>
             <span>Horários do histórico em Brasília</span>
           </footer>

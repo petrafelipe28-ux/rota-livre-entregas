@@ -76,7 +76,7 @@ export function restoreExportedCsv(rows: Record<string, string>[], headers: stri
 export async function exportXlsx(rows: ExportRow[]) {
   const { default: Excel } = await import('exceljs');
   const book = new Excel.Workbook();
-  book.creator = 'Rota Livre';
+  book.creator = 'Rotas';
   const sheet = book.addWorksheet('Entregas');
   sheet.columns = columns.map(([key, header, width]) => ({
     key, header, width,

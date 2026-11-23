@@ -27,7 +27,7 @@ export function Logo({ light = false, full = false }: { light?: boolean; full?: 
         />
       </span>
       <span>
-        Rota Livre
+        Rotas
         {!full && <small>Grupo Petra</small>}
       </span>
     </div>

@@ -219,15 +219,15 @@
   --burgundy: #532032;
   --burgundy-dark: #391624;
   --burgundy-hover: #682941;
-  --gold: #ccb57a;
+  --gold: #e4c575;
   --gold-deep: #85601f;
   --amber: #d18633;
   --cream: #e8e7d6;
   --cream-surface: #f8f1e6;
-  --bg: #faf7f3;
+  --bg: #fbf8f4;
   --muted: #695e62;
   --route-text: #574850;
-  --line: #e6dcd7;
+  --line: #e6ded8;
   --soft: #f3e8e6;
   --radius: 14px;
 }
@@ -236,7 +236,7 @@
 }
 body {
   margin: 0;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "Segoe UI", system-ui, sans-serif;
   color: var(--ink);
   background: var(--bg);
   font-size: 14px;
@@ -4003,10 +4003,82 @@ td .text-error {
   }
 }
 
-.financial-stats .dashboard-stat { min-width: 0; overflow-wrap: anywhere; }
-.financial-stats .dashboard-stat[aria-current="true"] { border-color: var(--teal, #177566); }
-.financial-stats .financial-amber { color: #946100; }
-@media (max-width: 700px) {
-  .financial-stats .dashboard-stat:last-child { display: block; grid-column: auto; }
-  .financial-stats .dashboard-stat:last-child > .stat-icon { margin-bottom: 14px; }
+/* Identidade institucional compartilhada pelas telas operacionais. */
+.sidebar {
+  background: linear-gradient(165deg, #401124, #300d1c);
+  overflow-y: auto;
+}
+.sidebar .logo {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 10px 24px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid #ffffff30;
+  font-size: 32px;
+  letter-spacing: -.055em;
+}
+.sidebar .logo-wordmark { background: transparent; padding: 0; }
+.sidebar .logo-wordmark img { width: 99px; height: auto; }
+.sidebar .nav-item { gap: 9px; padding-inline: 10px; line-height: 1.35; }
+.nav-item svg { flex: none; }
+.sidebar-caption { font-size: 10px; letter-spacing: .12em; }
+.sidebar .nav-item.active { color: #321021; background: #e7ca7b; }
+.panel, .operation-driver-card, .departure-card {
+  border-color: var(--line);
+  border-radius: 14px;
+  box-shadow: 0 2px 7px #3b172205;
+}
+.operation-driver-card, .departure-card { background: white; }
+.operation-driver-link { color: #602239; }
+.upload-zone { border: 1.5px dashed #bc9f66; background: #fcf8ef; border-radius: 14px; }
+.financial-stats {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 12px;
+}
+.financial-stats .dashboard-stat, .financial-stats .dashboard-stat:last-child {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  grid-column: auto;
+  gap: 4px;
+  min-width: 0;
+  padding: clamp(14px, 1.5vw, 22px);
+  background: #fff;
+  container-type: inline-size;
+}
+.financial-stats .dashboard-stat > .stat-icon {
+  margin: 0 0 6px;
+  color: #533327;
+  background: #f3e9d8;
+}
+.financial-stats .dashboard-stat > strong {
+  margin: 0;
+  color: #302029;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(18px, 12cqi, 32px);
+  letter-spacing: -.045em;
+  line-height: 1.22;
+  white-space: nowrap;
+}
+.financial-stats .dashboard-stat small { font-size: 12px; line-height: 1.45; }
+.financial-stats .dashboard-stat > small:first-of-type { color: #392d32; font-weight: 650; }
+.financial-stats .dashboard-stat[aria-current="true"] { border-color: #42926c; }
+.financial-stats strong.departure-limit-ok { color: #186e4a; }
+.financial-stats strong.financial-amber { color: #906000; }
+.financial-stats strong.text-error { color: #a62d3c; }
+.dashboard-map { grid-column: 1 / -1; min-width: 0; }
+.dashboard-map .map-shell { border-radius: 15px; min-height: 0; }
+.dashboard-map .map-canvas { height: clamp(340px, 51vh, 590px); }
+.guarulhos-map .map-heading { left: 56px; }
+.guarulhos-offline { background: #fff; border-top: 1px solid var(--line); }
+@media (min-width: 1101px) {
+  .demo-shell { --demo-bar-height: 66px; }
+  .demo-toolbar { height: 66px; padding-block: 8px; }
+}
+@media (max-width: 760px) {
+  .financial-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .financial-stats .dashboard-stat { padding: 12px; }
+  .financial-stats .dashboard-stat small { overflow-wrap: anywhere; }
+  .dashboard-map .map-canvas { height: 54svh; min-height: 300px; }
 }
