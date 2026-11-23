@@ -68,10 +68,11 @@ type OrderEdit = {
   editable: Set<string>;
 };
 
-export default function DeliveryDepartures({ profile, people, routes, deliveries, onRefresh, onOpenMap, onDeparturesChange, orders, active = true, onDirtyChange, discardRevision }: {
+export default function DeliveryDepartures({ profile, people, routes, deliveries, onRefresh, onOpenMap, onDeparturesChange, orders, active = true, onDirtyChange, discardRevision, onDateChange }: {
   profile: Profile; people: Profile[]; routes: Route[]; deliveries: Delivery[];
   onRefresh: () => Promise<void>; onOpenMap?: (groupKey: string) => void;
   onDeparturesChange?: (waves: DeliveryDeparture[], driverId: string) => void;
+  onDateChange?: (date: string) => void;
   orders?: DepartureOrder[] | null; active?: boolean; onDirtyChange?: (dirty: boolean) => void; discardRevision?: number;
 }) {
   const manager = profile.role === 'manager';
@@ -298,7 +299,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
   return (
     <section className="departure-board" aria-labelledby="departure-heading">
       {!editing && <div className="driver-route-toolbar">
-        <h2 id="departure-heading">{manager ? 'Entregas por saída' : 'Minhas entregas'}</h2>
+        <h2 id="departure-heading">Entregas por saída</h2>
         <div className="driver-view-buttons" role="group" aria-label="Etapa das entregas">
           <button type="button" className="btn secondary" aria-pressed={tab === 'current'} onClick={() => { setTab('current'); setChosen(''); setLimit(pageSize); }}>
             Entregas da saída atual
@@ -321,7 +322,9 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
           <option value="">Todos</option>
           {Object.entries(statusLabel).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></Field>
-        <Field label="Data da entrega"><input type="date" value={date} onChange={(event) => { setDate(event.target.value); setLimit(pageSize); }} /></Field>
+        <Field label="Data da entrega"><input type="date" value={date} onChange={(event) => {
+          setDate(event.target.value); onDateChange?.(event.target.value); setLimit(pageSize);
+        }} /></Field>
         {manager && <Field label="Motorista"><select value={owner} onChange={(event) => { setOwner(event.target.value); setChosen(''); setLimit(pageSize); setReviewLimit(pageSize); }}>
           <option value="">Todos</option>
           {people.filter((person) => person.role === 'driver').map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}

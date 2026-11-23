@@ -6,6 +6,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { Workbook } from 'exceljs';
 import { parseFile, previewRows, suggestMapping } from '../src/lib/imports';
 import { buildDepartureGroups } from '../src/lib/delivery-departures';
+import { completeDriverOperation, type DriverOperationResponse } from '../src/lib/driver-operation';
+import type { Delivery, Route } from '../src/lib/types';
 import type { DriverOperationData } from '../src/lib/types';
 
 test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomicidade', async (t) => {
@@ -454,6 +456,75 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       await rpc(courier, 'set_delivery_status', started.id, started.version, 'delivered', '', null);
       await assert.rejects(move(manager, await read()), /rotas planejadas/);
     });
+    await t.test('limite de NF fecha a primeira saída e preserva importação, distribuição e auditoria', async () => {
+      const courier = randomUUID();
+      const day = '2026-11-29';
+      await pg.query('insert into auth.users(id,email) values($1,$2)', [courier, 'limite-saida@test.invalid']);
+      await rpc(manager, 'set_driver_cargo_limit', courier, 0, 10000);
+      const route = await rpc(manager, 'create_route', 'Limite', 'Centro', day, courier, null);
+      const summary = async (actor = courier, selected = day) => await rpc(actor, 'get_departure_financial_summaries', courier, selected) as unknown as {
+        number: number; invoice_cents: string; limit_cents: string | null; delivery_count: number; redirected_count: number;
+      }[];
+      const totals = async () => (await summary()).map(({ number, invoice_cents, delivery_count }) => [number, invoice_cents, delivery_count]);
+      const rows = ['limite-1', 'limite-2', 'limite-3'].map((key, index) => data(key, {
+        invoice_amount: [60, 50, 20][index], scheduled_date: day,
+      }));
+      await rpc(manager, 'import_delivery_file', route, 1, JSON.stringify(rows.slice(0, 1)));
+      assert.deepEqual(await totals(), [[1, '6000', 1]]);
+      await rpc(manager, 'import_delivery_file', route, 2, JSON.stringify(rows.slice(1)));
+      assert.deepEqual(await totals(), [[1, '8000', 2], [2, '5000', 1]]);
+      const [moved] = await as(manager, `select d.id,r.origin_route_id,w.number,d.invoice_amount,d.position
+        from public.deliveries d join public.routes r on r.id=d.route_id
+        join public.delivery_departures w on w.id=r.departure_id where d.delivery_reference='limite-2'`);
+      assert.equal(moved.origin_route_id, route);
+      assert.equal(moved.number, 2);
+      assert.equal(moved.position, 1);
+      assert.equal((await as(manager, "select count(*)::int as count from public.events where delivery_id=$1 and kind='departure_limit_redirected'", [moved.id]))[0].count, 1);
+      assert.equal((await as(manager, 'select count(*)::int as count from public.delivery_import_sources where delivery_id=$1', [moved.id]))[0].count, 1);
+
+      await pg.query(`insert into private.distribution_addresses(cep,state,city,address,district,lat,lng)
+        values('08005000','SP','são paulo','rua de teste, 10','centro',-23.55,-46.63)`);
+      await rpc(manager, 'save_delivery_coverage', null, null, JSON.stringify(rule(courier, '08000000','08999999')));
+      const batch = await prepare([data('limite-automatico', { postal_code: '08005000', scheduled_date: day, invoice_amount: 60 })]);
+      await rpc(manager, 'approve_distribution', batch, 1);
+      assert.deepEqual(await totals(), [[1, '8000', 2], [2, '5000', 1], [3, '6000', 1]]);
+      assert.equal((await as(manager, "select count(*)::int as count from public.distribution_items i join public.deliveries d on d.id=i.delivery_id where d.delivery_reference='limite-automatico' and d.address_verified"))[0].count, 1);
+      const [wave] = await as(manager, 'select id,version from public.delivery_departures where driver_id=$1 and number=2', [courier]);
+      await rpc(manager, 'release_delivery_departure', wave.id, wave.version);
+      const [revision] = await as(manager, 'select version from public.routes where id=$1', [route]);
+      await rpc(manager, 'import_delivery_file', route, revision.version, JSON.stringify([data('limite-pula-liberada', { invoice_amount: 30 })]));
+      assert.deepEqual(await totals(), [[1, '8000', 2], [2, '5000', 1], [3, '9000', 2]]);
+      assert.deepEqual(await summary(manager), await summary());
+      await assert.rejects(rpc(other, 'get_departure_financial_summaries', courier, day), /responsável/);
+      const [after] = await as(manager, 'select version from public.routes where id=$1', [route]);
+      await assert.rejects(rpc(manager, 'import_delivery_file', route, after.version, JSON.stringify([data('limite-sem-destino')])), /excede o limite/);
+
+      const nextDay = '2026-11-30';
+      const nextRoute = await rpc(manager, 'create_route', 'Limite exato', 'Centro', nextDay, courier, null);
+      await rpc(manager, 'import_deliveries', nextRoute, 1, JSON.stringify([
+        data('limite-exato', { invoice_amount: 100, nfe_key: '8'.repeat(44) }).row,
+        data('limite-nota-repetida', { invoice_amount: 100, nfe_key: '8'.repeat(44) }).row,
+        data('limite-depois', { invoice_amount: 1 }).row,
+      ]));
+      assert.deepEqual((await summary(courier, nextDay)).map(({ invoice_cents, delivery_count }) => [invoice_cents, delivery_count]),
+        [['10000', 2], ['100', 1]]);
+      const moves = await as(manager, `select d.id,r.id as source,r.version from public.deliveries d
+        join public.routes r on r.id=d.route_id where d.delivery_reference='limite-exato'`);
+      await assert.rejects(rpc(courier, 'move_delivery_to_next_departure', moves[0].id, moves[0].source, moves[0].version, ''),
+        /autorizada/);
+      await assert.rejects(rpc(manager, 'move_delivery_to_next_departure', moves[0].id, moves[0].source, moves[0].version, ''),
+        /saldo financeiro/);
+      const [allowedMove] = await as(manager, `select d.id,r.id as source,r.version from public.deliveries d
+        join public.routes r on r.id=d.route_id where d.delivery_reference='limite-depois'`);
+      await rpc(courier, 'move_delivery_to_next_departure', allowedMove.id, allowedMove.source, allowedMove.version, '');
+      assert.deepEqual((await summary(courier, nextDay)).map(({ invoice_cents, delivery_count }) => [invoice_cents, delivery_count]),
+        [['10000', 2], ['0', 0], ['100', 1]]);
+      await rpc(manager, 'set_driver_cargo_limit', courier, 1, 5000);
+      assert.deepEqual((await summary(courier, nextDay)).map(({ invoice_cents, limit_cents, delivery_count }) => [invoice_cents, limit_cents, delivery_count]),
+        [['10000', '5000', 2], ['0', '5000', 0], ['100', '5000', 1]]);
+      await rpc(manager, 'set_driver_cargo_limit', courier, 2, null);
+      assert.ok((await summary(courier, nextDay)).every(({ limit_cents }) => limit_cents === null));
+    });
     await t.test('salva todos os pedidos de várias rotas, rejeita conflito e mantém posições bloqueadas', async () => {
       const courier = randomUUID();
       await pg.query('insert into auth.users(id,email) values($1,$2)', [courier, 'sequencia@test.invalid']);
@@ -496,7 +567,10 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
         [courier,day,order])).rows;
       assert.deepEqual(projected.ids,expected);
       const [managerView] = await as(manager, 'select public.get_driver_operation($1) as operation', [courier]);
-      const view = managerView.operation as DriverOperationData;
+      const operationRoutes = await as(manager, 'select r.*, r.planned_date::text as planned_date from public.routes r where r.driver_id=$1', [courier]);
+      const operationDeliveries = await as(manager, 'select d.* from public.deliveries d join public.routes r on r.id=d.route_id where r.driver_id=$1', [courier]);
+      const view = completeDriverOperation(managerView.operation as DriverOperationResponse, courier,
+        operationRoutes as unknown as Route[], operationDeliveries as unknown as Delivery[]);
       const [group] = buildDepartureGroups(view.routes, view.deliveries, view.departures, courier, view.orders, new Set(view.visible_delivery_ids));
       assert.deepEqual(group.entries.map(({ delivery }) => delivery.id), expected);
       assert.equal(group.sequenceSource, 'manual');

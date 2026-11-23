@@ -3,6 +3,7 @@ import type { Delivery, DeliveryDeparture, DepartureOrder, DepartureRequest, Dri
 import { duplicateKeys, type ImportRow } from './imports';
 import { samePlanningDay } from './driver-routes';
 import { buildDepartureGroups, departureRouteVersions, editableDepartureDeliveries } from './delivery-departures';
+import { invoiceCents, summarizeDepartures } from './first-departure-summary';
 import { guarulhosOnline, isGuarulhosPilot, offlineDepartureMessage, pilotOperations, pilotProfile, pilotSnapshot } from './guarulhos-pilot';
 
 // Exclusivo de /demo. Não cria conexão HTTP, sessão Supabase ou usuários reais.
@@ -438,6 +439,14 @@ export class DemoStore {
     }
   }
   private mutate(name: string, a: Record<string, unknown>): unknown {
+    if (name === 'get_departure_financial_summaries') {
+      const actor = this.state.profiles.find((person) => person.id === this.state.actor && person.active);
+      const driver = String(a.p_driver);
+      if (!actor || (actor.role !== 'manager' && actor.id !== driver))
+        throw new Error('Consulta exclusiva do gestor ou motorista responsável.');
+      return summarizeDepartures(this.state.routes, this.state.deliveries, this.state.delivery_departures,
+        driver, String(a.p_date), this.state.cargoLimits[driver]?.cents ?? null, this.state.events);
+    }
     if (name === 'get_departure_orders') return this.getDepartureOrders();
     if (name === 'get_driver_operation') return this.getDriverOperation(String(a.p_driver));
     if (name === 'move_delivery_to_next_departure') {
@@ -630,23 +639,61 @@ export class DemoStore {
         if (keys.some((k) => seen.has(k)))
           throw new Error('Registro duplicado na demonstração.');
         keys.forEach((k) => seen.add(k));
+        const id = crypto.randomUUID();
+        const destination = this.chooseImportDeparture(route, { ...row, id });
         this.state.deliveries.push({
           ...row,
-          id: crypto.randomUUID(),
-          route_id: route.id,
+          id,
+          route_id: destination.id,
           position:
-            this.state.deliveries.filter((d) => d.route_id === route.id)
+            this.state.deliveries.filter((d) => d.route_id === destination.id)
               .length + 1,
           status: 'pending',
           notes: row.notes ?? '',
           address_verified: false,
           updated_at: new Date().toISOString(),
         });
+        if (destination.id !== route.id) {
+          destination.version++;
+          const wave = this.state.delivery_departures.find((entry) => entry.id === destination.departure_id)!;
+          wave.version++;
+          this.event(destination.id, 'departure_limit_redirected', { source_route: route.id }, id);
+        }
       }
       this.event(route.id, 'deliveries_imported', { count: rows.length });
     } else throw new Error('Operação indisponível na demonstração.');
     route.version++;
     return route.version;
+  }
+  private departureHasCapacity(source: Route, departureId: string | null, incoming: Pick<Delivery, 'id' | 'invoice_amount' | 'nfe_key'>) {
+    const limit = this.state.cargoLimits[source.driver_id]?.cents;
+    if (limit == null) return true;
+    const routes = new Set(this.state.routes.filter((route) => route.driver_id === source.driver_id
+      && route.planned_date === source.planned_date && (route.departure_id ?? null) === departureId).map((route) => route.id));
+    return invoiceCents([...this.state.deliveries.filter((delivery) => routes.has(delivery.route_id)), incoming]) <= BigInt(limit);
+  }
+  private chooseImportDeparture(source: Route, incoming: Pick<Delivery, 'id' | 'invoice_amount' | 'nfe_key'>): Route {
+    if (this.departureHasCapacity(source, null, incoming)) return source;
+    if (invoiceCents([incoming]) > BigInt(this.state.cargoLimits[source.driver_id].cents!)) {
+      throw new Error('O valor da NF excede o limite financeiro de uma saída.');
+    }
+    for (let number = 2; number <= 99; number++) {
+      let wave = this.state.delivery_departures.find((entry) => entry.driver_id === source.driver_id
+        && entry.planned_date === source.planned_date && entry.number === number);
+      if (wave && (wave.released_at || !this.departureHasCapacity(source, wave.id, incoming)
+        || this.state.routes.some((route) => route.departure_id === wave?.id && (route.released || route.state !== 'planned')))) continue;
+      if (!wave) {
+        wave = { id: crypto.randomUUID(), driver_id: source.driver_id, planned_date: source.planned_date,
+          number, released_at: null, released_by: null, version: 1 };
+        this.state.delivery_departures.push(wave);
+      }
+      const existing = this.state.routes.find((route) => route.departure_id === wave?.id && route.origin_route_id === source.id);
+      if (existing) return existing;
+      const destination = { ...source, id: crypto.randomUUID(), origin_route_id: source.id, departure_id: wave.id, released: false, version: 1 };
+      this.state.routes.push(destination);
+      return destination;
+    }
+    throw new Error('Nenhuma próxima saída tem capacidade financeira e está disponível.');
   }
   private requestDeparture(args: Row, direct = false) {
     const actor = this.state.profiles.find((p) => p.id === this.state.actor && p.active);
@@ -719,6 +766,7 @@ export class DemoStore {
         this.state.routes.push(target);
       }
       if (target.released || target.state !== 'planned') throw new Error('A rota de destino já foi liberada ou iniciada.');
+      if (!this.departureHasCapacity(source, wave.id, delivery)) throw new Error('A saída de destino não tem saldo financeiro para esta entrega.');
       const previous = delivery.position;
       delivery.position = 1 + this.state.deliveries.reduce((last, item) => item.route_id === target.id ? Math.max(last, item.position) : last, 0);
       delivery.route_id = target.id;

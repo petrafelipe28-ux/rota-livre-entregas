@@ -357,7 +357,7 @@ export default function RoutePanel({
   }
   return (
     <div className={`route-detail${displayLabel ? ' driver-route-detail' : ''}`}>
-      <div className="route-summary">
+      {!reviewingDeparture && <div className="route-summary">
         <div>
           {displayLabel ? (
             <><h1 ref={reviewHeading} tabIndex={-1}>{title}</h1>{routeStatus}</>
@@ -393,13 +393,18 @@ export default function RoutePanel({
             </button>
           )}
         </div>
-      </div>
+      </div>}
+      {reviewingDeparture && <div className="route-summary-actions">
+        <button className="btn secondary" onClick={history} disabled={!route.released}>
+          <History size={17} /><span>Histórico</span>
+        </button>
+      </div>}
       {!route.released && (
         <div className="notice warning">
           <Clock size={17} /> Esta rota ainda aguarda liberação do gestor.
         </div>
       )}
-      <div className="route-stats">
+      {!reviewingDeparture && <div className="route-stats">
         <div>
           <span className="stat-icon navy-bg">
             <RouteIcon size={21} />
@@ -442,7 +447,7 @@ export default function RoutePanel({
             ocorrência(s)
           </small>
         </div>
-      </div>
+      </div>}
       <div className="planning-toolbar">
         <div>
           <ListOrdered size={21} />
@@ -510,7 +515,7 @@ export default function RoutePanel({
       <div className={'planning-grid ' + (!mapVisible ? 'list-only' : '')}>
         <div className="stops-panel panel">
           <div className="stops-title">
-            <h3>
+            <h3 ref={reviewingDeparture ? reviewHeading : undefined} tabIndex={reviewingDeparture ? -1 : undefined}>
               {departureMap ? 'Paradas da saída' : displayLabel ? 'Pedidos da rota' : 'Suas paradas'} <span>{mapItems.length}</span>
             </h3>
             <span className="muted">Ordem manual</span>

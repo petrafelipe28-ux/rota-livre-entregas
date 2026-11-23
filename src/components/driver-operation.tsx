@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, MapPin, Pencil, ReceiptText, RefreshCw, Scale, Users, Wallet } from 'lucide-react';
+import { ArrowLeft, ChevronRight, MapPin, Pencil, RefreshCw, Scale, Users, Wallet } from 'lucide-react';
 import { buildDepartureGroups, departureLabel, routeOriginLabels, type DepartureGroup } from '@/lib/delivery-departures';
 import { displayPlannedDate } from '@/lib/delivery-display';
 import {
@@ -12,6 +12,7 @@ import { verifiedDeliveryCoordinates } from '@/lib/driver-routes';
 import { rpc } from '@/lib/supabase';
 import type { Delivery, DriverOperationData, Profile, Route } from '@/lib/types';
 import DeliveryInformation from './delivery-information';
+import DriverDepartureSummary from './first-departure-summary';
 import { PlanningMap } from './route-panel';
 import { Busy, Empty, Field, Modal } from './ui';
 
@@ -63,10 +64,6 @@ function DepartureFinances({ group, operation, editLimit }: {
   return (
     <section aria-label="Valores da saída">
       <div className="route-stats operation-finances">
-        <div><span className="stat-icon navy-bg"><ReceiptText size={21} aria-hidden="true" /></span><span>
-          <small>Valor total das NFs</small>
-          <strong>{totals.verifiedInvoices ? displayCents(totals.invoiceTotal) : 'Valor não informado'}</strong>
-        </span></div>
         <div><span className="stat-icon teal-bg"><Scale size={21} aria-hidden="true" /></span><span>
           <small>Pedidos com valor diferente da NF</small>
           <strong>{totals.comparedOrders ? displayCents(totals.differentOrderTotal) : 'Valor não informado'}</strong>
@@ -190,6 +187,8 @@ export default function DriverOperation({ driver, routes, deliveries, date, acti
       </div>
       {loadError ? <div className="notice warning" role="alert">{loadError} <button type="button" className="text-btn" onClick={() => setReload((value) => value + 1)}>Tentar novamente</button></div>
         : !operation ? <Busy /> : <>
+          <DriverDepartureSummary routes={operation.routes} deliveries={operation.deliveries} departures={operation.departures}
+            driverId={driver.id} selectedDate={group?.date || date} showHeading={false} knownLimit={operation.limit_cents} />
           <DepartureFinances group={group} operation={operation} editLimit={() => {
             setFormError('');
             setLimitForm({ version: operation.limit_version, value: operation.limit_cents == null ? '' : (operation.limit_cents / 100).toFixed(2).replace('.', ',') });

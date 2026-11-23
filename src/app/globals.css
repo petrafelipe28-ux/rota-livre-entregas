@@ -1653,6 +1653,23 @@ code {
   max-width: 100%;
   vertical-align: middle;
 }
+.driver-departure-summary .page-heading {
+  margin-bottom: 8px;
+}
+.driver-departure-summary .departure-summary-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 12px;
+  margin: 10px 0 16px;
+}
+.departure-financial-card { padding: 14px; min-width: 0; }
+.departure-financial-card dl { display: grid; gap: 8px; margin: 10px 0 0; }
+.departure-financial-card dl div { display: flex; justify-content: space-between; gap: 8px; }
+.departure-financial-card dt { font-size: 0.75rem; }
+.departure-financial-card dd { font-weight: 700; overflow-wrap: anywhere; text-align: right; }
+.departure-financial-card .notice { margin-top: 10px; margin-bottom: 0; }
+.departure-summary-stats .departure-limit-ok { color: #176b4b; }
+.departure-summary-stats .text-error { color: #a62d3c; }
 .map-loading {
   display: grid;
   place-items: center;

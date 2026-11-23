@@ -30,9 +30,7 @@ import {
 } from 'lucide-react';
 import type { User as AuthUser } from '@supabase/supabase-js';
 import { allRows, configured, db, rpc } from '@/lib/supabase';
-import { demoStore, DEMO_MANAGER, saveGuarulhosDeliveries } from '@/lib/demo';
-import { isGuarulhosPilot, pilotGuide, pilotOperations, pilotPage, pilotProfile } from '@/lib/guarulhos-pilot';
-import { checkMap, readCartography } from '@/lib/guarulhos-offline';
+import { demoStore, DEMO_MANAGER } from '@/lib/demo';
 import type { Profile, Route, Delivery, DeliveryDeparture, DepartureOrder, Vehicle } from '@/lib/types';
 import { statusLabel, routeLabel } from '@/lib/types';
 import { downloadDeliveries, exportRows } from '@/lib/delivery-export';
@@ -54,18 +52,18 @@ const navItems: {
   icon: typeof RouteIcon;
   manager?: boolean;
 }[] = [
-  {
-    id: 'overview',
-    label: 'Visão geral',
-    icon: LayoutDashboard,
-    manager: true,
-  },
-  { id: 'routes', label: 'Minhas entregas', icon: RouteIcon },
-  { id: 'import', label: 'Importar entregas', icon: Upload, manager: true },
-  { id: 'drivers', label: 'Motoristas', icon: Users, manager: true },
-  { id: 'vehicles', label: 'Veículos', icon: Truck, manager: true },
-  { id: 'departures', label: 'Saídas e solicitações', icon: Package, manager: true },
-];
+    {
+      id: 'overview',
+      label: 'Visão geral',
+      icon: LayoutDashboard,
+      manager: true,
+    },
+    { id: 'routes', label: 'Minhas entregas', icon: RouteIcon },
+    { id: 'import', label: 'Importar entregas', icon: Upload, manager: true },
+    { id: 'drivers', label: 'Motoristas', icon: Users, manager: true },
+    { id: 'vehicles', label: 'Veículos', icon: Truck, manager: true },
+    { id: 'departures', label: 'Saídas e solicitações', icon: Package, manager: true },
+  ];
 function subscribeOnline(update: () => void) {
   window.addEventListener('online', update);
   window.addEventListener('offline', update);
@@ -90,9 +88,9 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     [menu, setMenu] = useState(false);
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   const [toast, setToast] = useState<{
-      message: string;
-      error: boolean;
-    } | null>(null),
+    message: string;
+    error: boolean;
+  } | null>(null),
     [modal, setModal] = useState<'route' | 'driver' | 'vehicle' | null>(null),
     [modalError, setModalError] = useState('');
   const [search, setSearch] = useState(''),
@@ -168,17 +166,9 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     } = db().auth.onAuthStateChange((_event, session) => {
       accept(session?.user ?? null);
     });
-    const syncDemoProfile = (event: StorageEvent) => {
-      if (event.key !== pilotProfile || !isGuarulhosPilot()) return;
-      const actor = event.newValue || null;
-      const store = demoStore();
-      if ((store.session()?.user.id ?? null) !== actor) store.choose(actor);
-    };
-    window.addEventListener('storage', syncDemoProfile);
     return () => {
       active = false;
       subscription.unsubscribe();
-      window.removeEventListener('storage', syncDemoProfile);
     };
   }, [demo, clearOperation]);
   useEffect(() => {
@@ -204,14 +194,12 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
         throw new Error(
           'Seu acesso foi desativado. Entre em contato com o gestor.',
         );
-      const pilot = isGuarulhosPilot();
-      const [r, d, v, people, orders, pilotDepartures] = await Promise.all([
+      const [r, d, v, people, orders] = await Promise.all([
         allRows<Route>('routes', 'planned_date'),
         allRows<Delivery>('deliveries', 'id'),
         allRows<Vehicle>('vehicles'),
         p.role === 'manager' ? allRows<Profile>('profiles') : Promise.resolve([p]),
         p.role === 'driver' ? db().rpc('get_departure_orders') : Promise.resolve(null),
-        pilot ? allRows<DeliveryDeparture>('delivery_departures') : Promise.resolve(null),
       ]);
       if (currentAuthId.current !== authUser.id) return;
       setProfile(p);
@@ -220,17 +208,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       setVehicles(v);
       setDrivers(people);
       setDepartureOrders(orders && !orders.error ? orders.data ?? [] : null);
-      if (pilotDepartures) setDriverDepartures(pilotDepartures);
       setRouteId((current) => r.some((route) => route.id === current) ? current : null);
-      if (pilot && navigator.onLine) {
-        void readCartography().then((map) => {
-          if (!map.active) return;
-          return fetch(pilotPage, { method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(4000) })
-            .then((response) => {
-              if (response.ok && currentAuthId.current === authUser.id) saveGuarulhosDeliveries(authUser.id);
-            });
-        }).catch(() => {});
-      }
     } catch (e) {
       if (currentAuthId.current === authUser.id) {
         clearOperation();
@@ -244,38 +222,6 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     if (!authUser) return;
     const timer = window.setTimeout(() => void refresh(), 0);
     return () => window.clearTimeout(timer);
-  }, [authUser, refresh]);
-  useEffect(() => {
-    if (!authUser || !isGuarulhosPilot()) return;
-    const check = () => {
-      if (navigator.onLine && document.visibilityState === 'visible') void checkMap().catch(() => {});
-    };
-    const reconnect = async () => {
-      if (!navigator.onLine || demoStore().session()?.user.id !== authUser.id) return;
-      try {
-        const response = await fetch(pilotPage, { method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(4000) });
-        if (!response.ok || demoStore().session()?.user.id !== authUser.id) return;
-        demoStore().refreshGuarulhos();
-        await refresh();
-        check();
-      } catch { /* Preserva a consulta preparada enquanto a origem estiver indisponível. */ }
-    };
-    const timer = window.setInterval(check, 60 * 60 * 1000);
-    const syncMoves = (event: StorageEvent) => {
-      if (event.key !== pilotOperations || !navigator.onLine || demoStore().session()?.user.id !== authUser.id) return;
-      demoStore().refreshGuarulhos();
-      void refresh();
-    };
-    window.addEventListener('focus', check);
-    window.addEventListener('online', reconnect);
-    window.addEventListener('storage', syncMoves);
-    void reconnect();
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('focus', check);
-      window.removeEventListener('online', reconnect);
-      window.removeEventListener('storage', syncMoves);
-    };
   }, [authUser, refresh]);
   const selected = routes.find((r) => r.id === routeId);
   const driverGroups = useMemo(
@@ -638,13 +584,12 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             </button>
             <a
               className="btn secondary"
-              href={isGuarulhosPilot() ? pilotGuide : '/demo/funcionalidades'}
+              href="/demo/funcionalidades"
               target="_blank"
               rel="noreferrer"
             >
               Demo × banco real
             </a>
-            {!isGuarulhosPilot() && <a className="btn secondary" href={pilotPage}>Mapa de Guarulhos</a>}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- O acesso real precisa carregar um documento com a CSP da sessão real. */}
             <a className="demo-exit" href="/">
               Acesso real
@@ -897,7 +842,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                 ))}
               </div>
               <div className="dashboard-grid">
-                <div className="panel routes-overview">
+                <div className="panel routes-overview" style={{ display: 'none' }}>
                   <div className="panel-heading">
                     <h2>Rotas em foco</h2>
                     <span className="muted">{visibleRoutes.length} rotas</span>
@@ -919,8 +864,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   ) : (
                     visibleRoutes.map((r) => {
                       const stops = deliveries.filter(
-                          (d) => d.route_id === r.id,
-                        ),
+                        (d) => d.route_id === r.id,
+                      ),
                         complete = stops.filter(
                           (d) => d.status === 'delivered',
                         ).length;
@@ -1055,33 +1000,33 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   orders={departureOrders} onDirtyChange={setDirty} discardRevision={discardRevision} />
               </div>
               {reviewingDriverRoute && (
-              <section className="driver-route-review" aria-label="Mapa das minhas entregas">
-                {driverGroup && driverRoute ? <RoutePanel
-                  key={`${driverGroup.key}:${driverRoute.id}`}
-                  route={driverRoute}
-                  items={driverRouteItems}
-                  displayLabel={originLabels.get(driverRoute.id) ?? driverRoute.name}
-                  initialDeliveryId={driverDeliveryId}
-                  startBlocked={routes.some((route) => route.driver_id === profile.id && route.id !== driverRoute.id && route.state === 'in_progress')}
-                  departureMap={{
-                    items: driverMapItems, label: departureLabel(driverGroup.number), routeLabels: originLabels,
-                    releasedRoutes: new Set(driverGroup.entries.filter(({ route }) => route.released).map(({ route }) => route.id)),
-                    select: focusDriverMapStop, back: closeDriverRoute, groupKey: driverGroup.key, changeGroup: changeDriverMapGroup,
-                    groups: driverGroups.map((group) => ({ key: group.key, label: `${departureLabel(group.number)} · ${displayPlannedDate(group.date)}` })),
-                  }}
-                  profile={profile}
-                  drivers={drivers}
-                  vehicles={vehicles}
-                  onRefresh={refresh}
-                  notify={notify}
-                  onDirtyChange={setDirty}
-                /> : <>
-                <button type="button" className="btn secondary driver-route-back" onClick={closeDriverRoute}>
-                  <ArrowLeft size={17} aria-hidden="true" /> Voltar às minhas entregas
-                </button>
-                <Empty title="Nenhuma entrega para mostrar no mapa" text="As suas paradas aparecerão aqui quando houver entregas atribuídas." />
-                </>}
-              </section>
+                <section className="driver-route-review" aria-label="Mapa das minhas entregas">
+                  {driverGroup && driverRoute ? <RoutePanel
+                    key={`${driverGroup.key}:${driverRoute.id}`}
+                    route={driverRoute}
+                    items={driverRouteItems}
+                    displayLabel={originLabels.get(driverRoute.id) ?? driverRoute.name}
+                    initialDeliveryId={driverDeliveryId}
+                    startBlocked={routes.some((route) => route.driver_id === profile.id && route.id !== driverRoute.id && route.state === 'in_progress')}
+                    departureMap={{
+                      items: driverMapItems, label: departureLabel(driverGroup.number), routeLabels: originLabels,
+                      releasedRoutes: new Set(driverGroup.entries.filter(({ route }) => route.released).map(({ route }) => route.id)),
+                      select: focusDriverMapStop, back: closeDriverRoute, groupKey: driverGroup.key, changeGroup: changeDriverMapGroup,
+                      groups: driverGroups.map((group) => ({ key: group.key, label: `${departureLabel(group.number)} · ${displayPlannedDate(group.date)}` })),
+                    }}
+                    profile={profile}
+                    drivers={drivers}
+                    vehicles={vehicles}
+                    onRefresh={refresh}
+                    notify={notify}
+                    onDirtyChange={setDirty}
+                  /> : <>
+                    <button type="button" className="btn secondary driver-route-back" onClick={closeDriverRoute}>
+                      <ArrowLeft size={17} aria-hidden="true" /> Voltar às minhas entregas
+                    </button>
+                    <Empty title="Nenhuma entrega para mostrar no mapa" text="As suas paradas aparecerão aqui quando houver entregas atribuídas." />
+                  </>}
+                </section>
               )}
             </>
           )}
@@ -1146,8 +1091,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                         .filter((d) => d.role === 'driver')
                         .map((d) => {
                           const owned = routes.filter(
-                              (r) => r.driver_id === d.id,
-                            ),
+                            (r) => r.driver_id === d.id,
+                          ),
                             stops = deliveries.filter((s) =>
                               owned.some((r) => r.id === s.route_id),
                             );
