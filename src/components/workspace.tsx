@@ -897,7 +897,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                 ))}
               </div>
               <div className="dashboard-grid">
-                <div className="panel routes-overview">
+                <div className="panel routes-overview" style={{ display: 'none' }}>
                   <div className="panel-heading">
                     <h2>Rotas em foco</h2>
                     <span className="muted">{visibleRoutes.length} rotas</span>
