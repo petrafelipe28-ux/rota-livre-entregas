@@ -40,6 +40,7 @@ import { buildDepartureGroups, departureLabel, departureMapItems, routeOriginLab
 import Auth from './auth';
 import RoutePanel from './route-panel';
 import DeliveryOperations from './delivery-operations';
+import DriverDepartureSummary from './first-departure-summary';
 import DeliveryDepartures from './delivery-departures';
 import DriverOperation, { DriverCards } from './driver-operation';
 import { Logo, Modal, Field, Empty, Busy, DeliveryStatus } from './ui';
@@ -193,17 +194,19 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
         throw new Error(
           'Seu acesso foi desativado. Entre em contato com o gestor.',
         );
-      const [r, d, v, people, orders] = await Promise.all([
+      const [r, d, v, people, orders, waves] = await Promise.all([
         allRows<Route>('routes', 'planned_date'),
         allRows<Delivery>('deliveries', 'id'),
         allRows<Vehicle>('vehicles'),
         p.role === 'manager' ? allRows<Profile>('profiles') : Promise.resolve([p]),
         p.role === 'driver' ? db().rpc('get_departure_orders') : Promise.resolve(null),
+        p.role === 'manager' ? allRows<DeliveryDeparture>('delivery_departures') : Promise.resolve(null),
       ]);
       if (currentAuthId.current !== authUser.id) return;
       setProfile(p);
       setRoutes(r);
       setDeliveries(d);
+      if (waves) setDriverDepartures(waves);
       setVehicles(v);
       setDrivers(people);
       setDepartureOrders(orders && !orders.error ? orders.data ?? [] : null);
@@ -789,57 +792,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           )}
           {page === 'overview' && manager && (
             <>
-              <div className="dashboard-stats">
-                {[
-                  {
-                    label: 'Rotas planejadas',
-                    value: visibleRoutes.filter((r) => r.state === 'planned')
-                      .length,
-                    icon: RouteIcon,
-                    color: 'navy-bg',
-                  },
-                  {
-                    label: 'Rotas em andamento',
-                    value: visibleRoutes.filter(
-                      (r) => r.state === 'in_progress',
-                    ).length,
-                    icon: Truck,
-                    color: 'teal-bg',
-                  },
-                  {
-                    label: 'Entregas concluídas',
-                    value: visibleDeliveries.filter(
-                      (d) => d.status === 'delivered',
-                    ).length,
-                    icon: CheckCircle2,
-                    color: 'teal-bg',
-                  },
-                  {
-                    label: 'Entregas pendentes',
-                    value: visibleDeliveries.filter((d) =>
-                      ['pending', 'in_progress'].includes(d.status),
-                    ).length,
-                    icon: Package,
-                    color: 'amber-bg',
-                  },
-                  {
-                    label: 'Com ocorrências',
-                    value: visibleDeliveries.filter((d) =>
-                      ['failed', 'rescheduled'].includes(d.status),
-                    ).length,
-                    icon: AlertTriangle,
-                    color: 'rose-bg',
-                  },
-                ].map((stat) => (
-                  <div className="panel dashboard-stat" key={stat.label}>
-                    <span className={'stat-icon ' + stat.color}>
-                      <stat.icon size={20} />
-                    </span>
-                    <small>{stat.label}</small>
-                    <strong>{stat.value}</strong>
-                  </div>
-                ))}
-              </div>
+              <DriverDepartureSummary routes={visibleRoutes} deliveries={visibleDeliveries} departures={driverDepartures} people={drivers} selectedDate={date} />
               <div className="dashboard-grid">
                 <div className="panel routes-overview" style={{ display: 'none' }}>
                   <div className="panel-heading">
@@ -1000,6 +953,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               </div>
               {reviewingDriverRoute && (
                 <section className="driver-route-review" aria-label="Mapa das minhas entregas">
+                  <div className="page-heading"><div><h1>Minhas entregas</h1><p>Segue as rotas</p></div></div>
+                  {driverGroup && <DriverDepartureSummary routes={routes} deliveries={deliveries} departures={driverDepartures} driverId={profile.id} selectedDate={driverGroup.date} selectedNumber={driverGroup.number} />}
                   {driverGroup && driverRoute ? <RoutePanel
                     key={`${driverGroup.key}:${driverRoute.id}`}
                     route={driverRoute}

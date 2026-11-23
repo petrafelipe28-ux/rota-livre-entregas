@@ -4002,3 +4002,11 @@ td .text-error {
     width: 100%;
   }
 }
+
+.financial-stats .dashboard-stat { min-width: 0; overflow-wrap: anywhere; }
+.financial-stats .dashboard-stat[aria-current="true"] { border-color: var(--teal, #177566); }
+.financial-stats .financial-amber { color: #946100; }
+@media (max-width: 700px) {
+  .financial-stats .dashboard-stat:last-child { display: block; grid-column: auto; }
+  .financial-stats .dashboard-stat:last-child > .stat-icon { margin-bottom: 14px; }
+}

@@ -188,7 +188,7 @@ export default function DriverOperation({ driver, routes, deliveries, date, acti
       {loadError ? <div className="notice warning" role="alert">{loadError} <button type="button" className="text-btn" onClick={() => setReload((value) => value + 1)}>Tentar novamente</button></div>
         : !operation ? <Busy /> : <>
           <DriverDepartureSummary routes={operation.routes} deliveries={operation.deliveries} departures={operation.departures}
-            driverId={driver.id} selectedDate={group?.date || date} showHeading={false} knownLimit={operation.limit_cents} />
+            driverId={driver.id} selectedDate={group?.date || date} driverName={driver.name} selectedNumber={group?.number} knownLimit={operation.limit_cents} />
           <DepartureFinances group={group} operation={operation} editLimit={() => {
             setFormError('');
             setLimitForm({ version: operation.limit_version, value: operation.limit_cents == null ? '' : (operation.limit_cents / 100).toFixed(2).replace('.', ',') });
