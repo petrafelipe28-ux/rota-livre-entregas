@@ -967,7 +967,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   />
                 </div>
               </div>
-              <div className="panel reports">
+            <div className="panel reports" style={{ display: 'none' }}>
                 <div className="panel-heading">
                   <div>
                     <h2>Relatório de entregas</h2>
