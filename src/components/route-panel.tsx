@@ -41,6 +41,7 @@ import { rpc, db } from '@/lib/supabase';
 import { isDemo } from '@/lib/demo';
 import { Modal, Field, Empty, Busy } from './ui';
 import DeliveryInformation from './delivery-information';
+import { isGuarulhosPilot } from '@/lib/guarulhos-pilot';
 const DeliveryMap = dynamic(() => import('./delivery-map'), {
   ssr: false,
   loading: () => (
@@ -110,6 +111,7 @@ export default function RoutePanel({
   const mapColumn = useRef<HTMLDivElement>(null);
   const mobileBackButton = useRef<HTMLButtonElement>(null);
   const reviewingDeparture = !!departureMap;
+  const readOnlyPilot = isGuarulhosPilot();
   if (sourceItems !== items) {
     setSourceItems(items);
     setDraft(items);
@@ -131,7 +133,8 @@ export default function RoutePanel({
     next = nextDelivery(draft),
     done = items.filter((d) => d.status === 'delivered').length;
   const changed = draft.some((d, i) => items[i]?.id !== d.id),
-    editable = departureMap ? route.released && route.state === 'planned' && items.every((item) => item.status === 'pending') : route.state !== 'completed';
+    editable = !readOnlyPilot && (departureMap ? route.released && route.state === 'planned'
+      && items.every((item) => item.status === 'pending') : route.state !== 'completed');
   const departureItems = departureMap?.items;
   const mapItems = useMemo(() => {
     if (!departureItems) return draft;
@@ -371,7 +374,7 @@ export default function RoutePanel({
             <History size={17} />
             <span>Histórico</span>
           </button>
-          {profile.role === 'manager' && route.state === 'planned' && !route.departure_id && (
+          {!readOnlyPilot && profile.role === 'manager' && route.state === 'planned' && !route.departure_id && (
             <button
               className="btn secondary"
               onClick={() => openModal('configure')}
@@ -379,7 +382,7 @@ export default function RoutePanel({
               Atribuição / liberar
             </button>
           )}
-          {route.state === 'planned' && !displayLabel && (
+          {!readOnlyPilot && route.state === 'planned' && !displayLabel && (
             <button
               className="btn primary"
               disabled={!canStart}
@@ -755,7 +758,7 @@ export default function RoutePanel({
                     <Navigation size={16} />
                     Abrir GPS
                   </button>
-                  {(!reviewingDeparture || route.released) && route.state === 'in_progress' &&
+                  {!readOnlyPilot && (!reviewingDeparture || route.released) && route.state === 'in_progress' &&
                     detail.status !== 'delivered' && (
                       <button
                         className="btn secondary"
@@ -814,7 +817,7 @@ export default function RoutePanel({
               <Navigation size={16} />
               Abrir GPS
             </button>
-            {route.state === 'in_progress' && detail.status !== 'delivered' && (
+            {!readOnlyPilot && route.state === 'in_progress' && detail.status !== 'delivered' && (
               <button
                 className="btn secondary"
                 disabled={changed || builder}
@@ -836,7 +839,7 @@ export default function RoutePanel({
           </div>
         </div>
       )}
-      {displayLabel && route.state === 'planned' && (
+      {!readOnlyPilot && displayLabel && route.state === 'planned' && (
         <div className="driver-start">
           {startBlocked && <p>Conclua a rota em andamento para iniciar outra.</p>}
           <button className="btn primary" disabled={!canStart} onClick={() => openModal('start')}>

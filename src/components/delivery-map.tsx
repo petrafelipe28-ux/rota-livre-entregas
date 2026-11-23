@@ -1,25 +1,39 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import type { Map as LMap } from 'leaflet';
+import dynamic from 'next/dynamic';
 import { statusLabel, type Delivery } from '@/lib/types';
 import { verifiedDeliveryCoordinates } from '@/lib/driver-routes';
 import { mapTileSource } from '@/lib/map-config';
 import { isDemo } from '@/lib/demo';
 import { MapPin, LocateFixed, Layers, AlertCircle } from 'lucide-react';
+import { isGuarulhosPilot } from '@/lib/guarulhos-pilot';
 import 'leaflet/dist/leaflet.css';
-export default function DeliveryMap({
-  items,
-  selected,
-  onSelect,
-  nextId,
-  centerSelected = false,
-}: {
+
+const GuarulhosMap = dynamic(() => import('./guarulhos-map'), {
+  ssr: false,
+  loading: () => <p role="status">Carregando mapa de Guarulhos…</p>,
+});
+
+export type DeliveryMapProps = {
   items: Delivery[];
   selected: string | null;
   onSelect: (id: string) => void;
   nextId?: string;
   centerSelected?: boolean;
-}) {
+};
+
+export default function DeliveryMap(props: DeliveryMapProps) {
+  return isGuarulhosPilot() ? <GuarulhosMap {...props} /> : <LeafletMap {...props} />;
+}
+
+function LeafletMap({
+  items,
+  selected,
+  onSelect,
+  nextId,
+  centerSelected = false,
+}: DeliveryMapProps) {
   const div = useRef<HTMLDivElement>(null),
     map = useRef<LMap | null>(null);
   const [error, setError] = useState(false),

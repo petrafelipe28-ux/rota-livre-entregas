@@ -10,6 +10,7 @@ import {
 import { displayCep, displayPlannedDate } from '@/lib/delivery-display';
 import { eventLabel, statusLabel, type Delivery, type DeliveryDeparture, type DepartureOrder, type DepartureRequest, type Event, type Profile, type Route, type Status } from '@/lib/types';
 import DeliveryInformation from './delivery-information';
+import { isGuarulhosPilot } from '@/lib/guarulhos-pilot';
 import { DeliveryStatus, Empty, Field, Modal } from './ui';
 
 type Operation =
@@ -74,6 +75,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
   orders?: DepartureOrder[] | null; active?: boolean; onDirtyChange?: (dirty: boolean) => void; discardRevision?: number;
 }) {
   const manager = profile.role === 'manager';
+  const readOnlyPilot = isGuarulhosPilot();
   const [departures, setDepartures] = useState<DeliveryDeparture[]>([]);
   const [requests, setRequests] = useState<DepartureRequest[]>([]);
   const [available, setAvailable] = useState<boolean | null>(null);
@@ -258,7 +260,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
       setBusy(false);
     }
   }
-  const canMove = selected && selectedRoute && !moveBlocked({ delivery: selected, route: selectedRoute }, selectedNumber);
+  const canMove = !readOnlyPilot && selected && selectedRoute && !moveBlocked({ delivery: selected, route: selectedRoute }, selectedNumber);
   const title = operation?.kind === 'move'
     ? 'Próxima saída'
     : operation?.kind === 'review' ? operation.approve ? 'Aprovar solicitação' : 'Rejeitar solicitação'
@@ -346,7 +348,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
       {currentGroups.map((group) => {
         const positions = new Map((editing?.ids ?? group.entries.map(({ delivery }) => delivery.id)).map((id, index) => [id, index + 1]));
         const movable = editing ? editing.ids.filter((id) => editing.editable.has(id)) : [];
-        const canOrganize = !manager && orders != null && !editing && !hasFilters && editableDepartureDeliveries(group.entries).size >= 2;
+        const canOrganize = !readOnlyPilot && !manager && orders != null && !editing && !hasFilters && editableDepartureDeliveries(group.entries).size >= 2;
         return (
         <section key={group.key} className="departure-group">
           <header>
@@ -355,7 +357,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
               <p>{displayDriver(group.driverId)} · {group.entries.length} {group.entries.length === 1 ? 'entrega' : 'entregas'}</p>
             </div>
             {group.plan && <span className="badge planned">{group.plan.released_at ? 'Aprovada e liberada' : 'Aprovada · Aguardando liberação'}</span>}
-            {manager && group.plan && !group.plan.released_at && <button className="btn secondary small" onClick={() => setOperation({ kind: 'release', departure: group.plan! })}>Liberar saída</button>}
+            {!readOnlyPilot && manager && group.plan && !group.plan.released_at && <button className="btn secondary small" onClick={() => setOperation({ kind: 'release', departure: group.plan! })}>Liberar saída</button>}
             {canOrganize && <button type="button" className="btn secondary" onClick={() => startOrder(group)}>Organizar entregas</button>}
           </header>
           <div className="driver-route-grid">
@@ -366,7 +368,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
               const after = index >= 0 ? movable[index + 1] : undefined;
               const canDrag = !!editing && index >= 0 && !busy;
               const requested = requestedIds.has(delivery.id);
-              const blocked = editing ? '' : moveBlocked(entry, group.number);
+              const blocked = editing || readOnlyPilot ? '' : moveBlocked(entry, group.number);
               const showDetails = () => { setSelectedId(delivery.id); setError(''); };
               return <article key={delivery.id} className={`driver-route-card departure-card${canDrag ? ' movable' : ''}`}
                 data-delivery-id={delivery.id} draggable={canDrag}
@@ -401,9 +403,9 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
                   </>}
                 </div> : <div className="departure-card-actions">
                   <button type="button" className="btn secondary small" onClick={showDetails}>Ver entrega</button>
-                  <button type="button" className="btn secondary small" disabled={!!blocked}
+                  {!readOnlyPilot && <button type="button" className="btn secondary small" disabled={!!blocked}
                     aria-describedby={blocked ? `move-blocked-${delivery.id}` : undefined}
-                    onClick={() => askForNext(entry, group.number)}>Próxima saída</button>
+                    onClick={() => askForNext(entry, group.number)}>Próxima saída</button>}
                 </div>}
                 {blocked && <small className="muted" id={`move-blocked-${delivery.id}`}>{blocked}</small>}
               </article>;

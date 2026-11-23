@@ -4,8 +4,9 @@ import { mapTileSource } from './lib/map-config';
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const demo = request.nextUrl.pathname === '/demo' || request.nextUrl.pathname.startsWith('/demo/');
+  const pilot = request.nextUrl.pathname === '/demo' && request.nextUrl.searchParams.get('mapa') === 'guarulhos';
   const dev = process.env.NODE_ENV === 'development';
-  const connections = dev || !demo ? ["'self'"] : ["'none'"];
+  const connections = dev || !demo || pilot ? ["'self'"] : ["'none'"];
   const images = ["'self'", 'data:', 'blob:'];
   if (!demo) {
     const supabase = secureOrigin(process.env.NEXT_PUBLIC_SUPABASE_URL, dev);
@@ -19,6 +20,7 @@ export function proxy(request: NextRequest) {
     dev ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
     "style-src-attr 'unsafe-inline'",
     `connect-src ${connections.join(' ')}`,
+    ...(pilot ? ["worker-src 'self' blob:"] : []),
     `img-src ${images.join(' ')}`,
     "font-src 'self'",
     "object-src 'none'",

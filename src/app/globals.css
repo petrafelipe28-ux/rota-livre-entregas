@@ -1636,6 +1636,23 @@ code {
     linear-gradient(90deg, #53203255 1px, transparent 1px);
   background-size: 45px 45px;
 }
+.guarulhos-map .maplibregl-ctrl-top-right {
+  top: 55px;
+}
+.guarulhos-map .stop-marker {
+  cursor: pointer;
+}
+.guarulhos-offline {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 14px;
+  font-size: 0.8rem;
+}
+.guarulhos-offline progress {
+  max-width: 100%;
+  vertical-align: middle;
+}
 .map-loading {
   display: grid;
   place-items: center;
