@@ -705,7 +705,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           {!reviewingDriverRoute && !reviewingOperation && <div className="page-heading">
             <div>
               {manager && <span className="eyebrow">CONTROLE COM CLAREZA</span>}
-              </h1> {title}</h1>
+              <h1>{title}</h1>
               <p> 
                 {page === 'routes'
                   ? `Olá, ${profile.name.split(' ')[0]}. ${manager ? 'Organize as entregas e acompanhe sua equipe.' : 'Confira suas entregas e organize as saídas.'}`
