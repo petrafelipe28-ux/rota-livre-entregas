@@ -458,7 +458,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   const names: Record<Page, string> = {
     overview: 'Visão geral',
     routes: manager ? 'Rotas de entrega' : 'Minhas entregas',
-    departures: 'Saída dos motoristas'
+    departures: 'Saída dos motoristas',
     import: 'Importar entregas',
     drivers: 'Motoristas',
     vehicles: 'Veículos',
