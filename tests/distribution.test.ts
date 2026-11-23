@@ -26,8 +26,22 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       alter table storage.objects enable row level security;
     `);
     const folder = new URL('../supabase/migrations/', import.meta.url);
-    for (const name of (await readdir(folder)).filter((file) => file.endsWith('.sql')).sort())
-      await pg.exec(await readFile(new URL(name, folder), 'utf8'));
+    for (const name of (await readdir(folder)).filter((file) => file.endsWith('.sql')).sort()) {
+      const sql = await readFile(new URL(name, folder), 'utf8');
+      if (name === '202611230010_direct_departure_moves.sql') {
+        await t.test('uma falha ao instalar a migration 010 desfaz funções e políticas', async () => {
+          const probe = `select to_regprocedure('public.move_delivery_to_next_departure(uuid,uuid,integer,text)') as move,
+            to_regprocedure('private.apply_delivery_departure_review(uuid,integer,boolean,text,boolean)') as helper,
+            pg_get_functiondef('public.review_delivery_departure(uuid,integer,boolean,text)'::regprocedure) as review,
+            exists(select 1 from pg_policies where schemaname='public' and tablename='events' and policyname='departure_moves_read') as policy`;
+          const before = (await pg.query(probe)).rows;
+          await assert.rejects(pg.exec(sql.replace(/COMMIT;\s*$/, 'select 1/0; COMMIT;')), /division by zero/);
+          await pg.exec('rollback');
+          assert.deepEqual((await pg.query(probe)).rows, before);
+        });
+      }
+      await pg.exec(sql);
+    }
     const manager = randomUUID(), driver = randomUUID(), other = randomUUID(), retired = randomUUID();
     for (const id of [manager, driver, other, retired])
       await pg.query('insert into auth.users(id,email) values($1,$2)', [id, `${id}@test.invalid`]);
@@ -383,6 +397,57 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       assert.deepEqual(await as(other, 'select id from public.deliveries where id=$1', [moved.id]), []);
       const [history] = await as(manager, 'select status,reason,review_note,requested_by,reviewed_by from public.delivery_departure_requests where id=$1', [rejected]);
       assert.deepEqual(history, { status:'rejected',reason:'Cliente pediu outro horário',review_note:'Manter na primeira saída',requested_by:courier,reviewed_by:manager });
+    });
+    await t.test('remanejamento direto aplica autorização, versão e histórico no banco', async () => {
+      const courier = randomUUID();
+      const day = '2026-11-27';
+      await pg.query('insert into auth.users(id,email) values($1,$2)', [courier, 'mudanca-direta@test.invalid']);
+      await pg.query(`insert into private.distribution_addresses(cep,state,city,address,district,lat,lng)
+        values('07005000','SP','são paulo','rua de teste, 10','centro',-23.55,-46.63)`);
+      await rpc(manager, 'save_delivery_coverage', null, null, JSON.stringify(rule(courier, '07000000','07999999')));
+      const batch = await prepare([data('direct-move', { postal_code: '07005000', scheduled_date: day })]);
+      await rpc(manager, 'approve_distribution', batch, 1);
+      const read = async (actor = courier) => (await as(actor, `select d.id,d.route_id,d.postal_code,d.order_number,
+        d.invoice_number,d.invoice_amount,d.order_amount,r.version,r.driver_id,r.origin_route_id,w.number,w.id as wave,w.version as wave_version
+        from public.deliveries d join public.routes r on r.id=d.route_id
+        left join public.delivery_departures w on w.id=r.departure_id where d.delivery_reference='direct-move'`))[0];
+      const held = await read();
+      await rpc(manager, 'configure_route', held.route_id, held.version, courier, null, true);
+      const first = await read();
+      const move = (actor: string, row: typeof first) => rpc(actor, 'move_delivery_to_next_departure',
+        row.id, row.route_id, row.version, 'Ajuste no carregamento');
+      await assert.rejects(move(other, first), /autorizada/);
+      await assert.rejects(move(courier, { ...first, version: Number(first.version) - 1 }), /Rota alterada/);
+      const direct = await move(manager, first);
+      const second = await read();
+      assert.equal(second.number, 2);
+      await assert.rejects(move(manager, first), /Rota alterada/);
+      await move(courier, second);
+      const third = await read();
+      assert.equal(third.number, 3);
+      assert.equal(third.origin_route_id, first.route_id);
+      for (const key of ['id','driver_id','postal_code','order_number','invoice_number','invoice_amount','order_amount'])
+        assert.equal(third[key], first[key]);
+      assert.equal(await read(other), undefined);
+      assert.equal((await as(manager, 'select status from public.delivery_departure_requests where id=$1', [direct]))[0].status, 'approved');
+      const history = await as(courier, "select actor_id,data,created_at from public.events where delivery_id=$1 and kind='departure_moved' order by created_at", [first.id]);
+      assert.deepEqual(history.map((row) => row.actor_id), [manager, courier]);
+      assert.deepEqual(history.map((row) => {
+        const event = row.data as Record<string, unknown>;
+        return [event.source_number, event.destination_number, event.reason];
+      }), [[1, 2, 'Ajuste no carregamento'], [2, 3, 'Ajuste no carregamento']]);
+      await rpc(manager, 'release_delivery_departure', third.wave, third.wave_version);
+      const released = await read();
+      await move(courier, released);
+      const fourth = await read();
+      assert.equal(fourth.number, 4);
+      await rpc(manager, 'release_delivery_departure', fourth.wave, fourth.wave_version);
+      const ready = await read();
+      await rpc(courier, 'start_route', ready.route_id, ready.version);
+      const started = await read();
+      await assert.rejects(move(courier, started), /rotas planejadas/);
+      await rpc(courier, 'set_delivery_status', started.id, started.version, 'delivered', '', null);
+      await assert.rejects(move(manager, await read()), /rotas planejadas/);
     });
     await t.test('salva todos os pedidos de várias rotas, rejeita conflito e mantém posições bloqueadas', async () => {
       const courier = randomUUID();

@@ -22,7 +22,7 @@ test('o painel aceita a resposta inicial da migration 009 e mantém o escopo do 
     { planned_date: day, departure_id: null, delivery_ids: [saved.id], source: 'manual' as const },
   ] };
   const operation = completeDriverOperation(metadata, ana, heldRoutes, data.deliveries);
-  assert.equal(operation.deliveries.length, 9);
+  assert.equal(operation.deliveries.length, 10);
   assert.ok(operation.routes.every((route) => route.driver_id === ana));
   assert.ok(operation.visible_delivery_ids.includes(saved.id));
   assert.equal(operation.visible_delivery_ids.includes(data.deliveries[1].id), false);
@@ -40,7 +40,7 @@ test('o painel contém um cartão por motorista ativo e conta saídas distintas,
   const summaries = operationDrivers(people, routes, data.deliveries, date);
   assert.equal(summaries.length, 3);
   const [first, second, idle] = summaries;
-  assert.deepEqual([first.person.id, first.deliveries, first.departures, first.status], [ana, 9, 2, 'released']);
+  assert.deepEqual([first.person.id, first.deliveries, first.departures, first.status], [ana, 10, 2, 'released']);
   assert.deepEqual([second.person.id, second.deliveries, second.departures, second.status], [bruno, 3, 1, 'in_progress']);
   assert.deepEqual([idle.deliveries, idle.departures, idle.status], [0, 0, 'idle']);
   const retidas = routes.filter((route) => route.driver_id === ana).map((route) => ({ ...route, released: false }));
@@ -104,7 +104,7 @@ test('gestor consulta a sequência do motorista e salva só o limite selecionado
   demo.choose(DEMO_MANAGER);
   const operation = read(ana);
   const group = buildDepartureGroups(operation.routes, operation.deliveries, operation.departures, ana, operation.orders)[0];
-  assert.equal(group.entries.length, 9);
+  assert.equal(group.entries.length, 10);
   assert.ok(group.entries.every(({ route }) => route.driver_id === ana));
   assert.equal(group.sequenceSource, undefined);
 });

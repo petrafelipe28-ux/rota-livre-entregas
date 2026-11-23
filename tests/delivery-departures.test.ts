@@ -12,7 +12,10 @@ const ana = 'demo-driver-ana';
 const other = 'demo-driver-bruno';
 
 test('o motorista encontra seus pedidos de várias rotas e filtra por cliente, pedido, NF, CEP, status e data', () => {
-  const { routes, deliveries } = seedDemo();
+  const demo = new DemoStore();
+  demo.choose(ana);
+  const routes = demo.select('routes') as unknown as Route[];
+  const deliveries = demo.select('deliveries') as unknown as Delivery[];
   const groups = buildDepartureGroups(routes, deliveries, [], ana);
   assert.equal(groups.length, 1);
   assert.equal(groups[0].future, false);
@@ -25,6 +28,36 @@ test('o motorista encontra seus pedidos de várias rotas e filtra por cliente, p
   assert.equal(matchesDelivery(searched, '------', '', ''), false);
   assert.equal(matchesDelivery(searched, '', 'delivered', ''), false);
   assert.equal(matchesDelivery(searched, '', '', '2000-01-01'), false);
+});
+
+test('gestora e motorista movem diretamente a mesma entrega fictícia, uma saída por vez', () => {
+  const demo = new DemoStore();
+  const id = 'demo-stop-3-0';
+  const original = demo.select('deliveries').find((item) => item.id === id)!;
+  const move = (source: string, version: number) => demo.rpc('move_delivery_to_next_departure', {
+    p_delivery: id, p_source: source, p_version: version, p_reason: 'Organizar o carregamento',
+  });
+  demo.rpc('configure_route', { p_route: 'demo-route-draft', p_version: 1, p_driver: ana, p_vehicle: 'demo-van', p_released: true });
+  move('demo-route-draft', 2);
+  const wave = demo.select('delivery_departures')[0];
+  demo.rpc('release_delivery_departure', { p_departure: wave.id, p_version: wave.version });
+  demo.choose(other);
+  assert.throws(() => move('demo-route-draft', 1), /autorizada/i);
+  demo.choose(ana);
+  const second = demo.select('deliveries').find((item) => item.id === id)!;
+  const secondRoute = demo.select('routes').find((route) => route.id === second.route_id)!;
+  assert.equal(demo.select('delivery_departures')[0].number, 2);
+  assert.throws(() => move('demo-route-draft', Number(secondRoute.version)), /Rota alterada/);
+  move(String(secondRoute.id), Number(secondRoute.version));
+  const third = demo.select('deliveries').find((item) => item.id === id)!;
+  const thirdRoute = demo.select('routes').find((route) => route.id === third.route_id)!;
+  assert.equal(thirdRoute.origin_route_id, 'demo-route-draft');
+  assert.equal(thirdRoute.driver_id, ana);
+  assert.equal(demo.select('delivery_departures').find((wave) => wave.id === thirdRoute.departure_id)?.number, 3);
+  assert.deepEqual({ ...third, route_id: original.route_id, updated_at: original.updated_at }, original);
+  const audit = demo.select('events').filter((event) => event.delivery_id === id && event.kind === 'departure_moved');
+  assert.equal(audit.length, 2);
+  assert.deepEqual(new Set(audit.map((event) => event.actor_id)), new Set([DEMO_MANAGER, ana]));
 });
 
 test('solicitação, aprovação, nova saída e liberação continuam após reload e preservam o mesmo pedido', () => {

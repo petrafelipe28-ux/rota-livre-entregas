@@ -13,13 +13,13 @@ import DeliveryInformation from './delivery-information';
 import { DeliveryStatus, Empty, Field, Modal } from './ui';
 
 type Operation =
-  | { kind: 'request' }
+  | { kind: 'move'; routeId: string; version: number; number: number }
   | { kind: 'review'; request: DepartureRequest; approve: boolean }
   | { kind: 'release'; departure: DeliveryDeparture };
 
 const pageSize = 24;
 const requestLabel = { pending: 'Aguardando aprovação', approved: 'Aprovada', rejected: 'Rejeitada' };
-function DeliveryHistory({ id }: { id: string }) {
+function DeliveryHistory({ id, people }: { id: string; people: Profile[] }) {
   const [events, setEvents] = useState<Event[] | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -49,6 +49,11 @@ function DeliveryHistory({ id }: { id: string }) {
       : events.length ? <ul>{events.map((event) => <li key={event.id}>
         <strong>{eventLabel[event.kind] ?? event.kind}</strong>
         <p>{new Date(event.created_at).toLocaleString('pt-BR')}</p>
+        {event.kind === 'departure_moved' && <>
+          <p>{people.find((person) => person.id === event.actor_id)?.name ?? (event.data.actor_role === 'manager' ? 'Gestor' : 'Motorista')}</p>
+          <p>{departureLabel(Number(event.data.source_number))} → {departureLabel(Number(event.data.destination_number))}</p>
+          <p>{String(event.data.reason ?? '')}</p>
+        </>}
       </li>)}</ul> : <p>Nenhum evento operacional disponível para esta entrega.</p>}
   </details>;
 }
@@ -193,14 +198,23 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
       setBusy(false);
     }
   }
-  function mayRequest(entry: DepartureEntry, number: number) {
-    return !!available && entry.delivery.status === 'pending' && entry.route.state === 'planned' && !entry.route.released
-      && number < 99 && (manager || number === 1) && !requestedIds.has(entry.delivery.id);
+  function moveBlocked({ delivery, route }: DepartureEntry, number: number) {
+    if (!available) return 'Não foi possível consultar as saídas.';
+    if (delivery.status !== 'pending') return 'Somente entregas pendentes podem mudar de saída.';
+    if (route.state !== 'planned') return 'A rota já foi iniciada ou encerrada.';
+    if (manager && !people.some((person) => person.id === route.driver_id && person.active && person.role === 'driver'))
+      return 'O motorista responsável está inativo ou indisponível.';
+    if (number >= 99) return 'A última saída já foi atingida.';
+    if (requestedIds.has(delivery.id)) return 'Já existe uma solicitação pendente para esta entrega.';
+    if (departures.some((wave) => wave.driver_id === route.driver_id && wave.planned_date === route.planned_date
+      && wave.number === number + 1 && wave.released_at)) return 'A próxima saída já foi liberada.';
+    return '';
   }
-  function askForNext(entry: DepartureEntry) {
+  function askForNext(entry: DepartureEntry, number: number) {
+    if (moveBlocked(entry, number)) return;
     setSelectedId(entry.delivery.id);
     setError('');
-    setOperation({ kind: 'request' });
+    setOperation({ kind: 'move', routeId: entry.route.id, version: entry.route.version, number });
   }
 
   function closeDialog() {
@@ -218,12 +232,12 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
     setError('');
     setMessage('');
     try {
-      if (operation.kind === 'request' && selected && selectedRoute) {
-        await rpc('request_delivery_departure', {
-          p_delivery: selected.id, p_version: selectedRoute.version,
-          p_number: manager ? Number(form.get('number')) : 2, p_reason: reason,
+      if (operation.kind === 'move') {
+        if (!selected) throw new Error('Entrega indisponível. Atualize a lista.');
+        await rpc('move_delivery_to_next_departure', {
+          p_delivery: selected.id, p_source: operation.routeId, p_version: operation.version, p_reason: reason,
         });
-        setMessage('Mudança solicitada. A entrega segue na saída atual até a aprovação.');
+        setMessage(`Entrega movida para a ${departureLabel(operation.number + 1)}.`);
         setSelectedId('');
       } else if (operation.kind === 'review') {
         await rpc('review_delivery_departure', {
@@ -244,9 +258,9 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
       setBusy(false);
     }
   }
-  const canRequest = selected && selectedRoute && mayRequest({ delivery: selected, route: selectedRoute }, selectedNumber);
-  const title = operation?.kind === 'request'
-    ? manager ? 'Programar saída futura' : 'Próxima saída'
+  const canMove = selected && selectedRoute && !moveBlocked({ delivery: selected, route: selectedRoute }, selectedNumber);
+  const title = operation?.kind === 'move'
+    ? 'Próxima saída'
     : operation?.kind === 'review' ? operation.approve ? 'Aprovar solicitação' : 'Rejeitar solicitação'
       : operation?.kind === 'release' ? `Liberar ${departureLabel(operation.departure.number)}` : 'Detalhes da entrega';
 
@@ -352,6 +366,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
               const after = index >= 0 ? movable[index + 1] : undefined;
               const canDrag = !!editing && index >= 0 && !busy;
               const requested = requestedIds.has(delivery.id);
+              const blocked = editing ? '' : moveBlocked(entry, group.number);
               const showDetails = () => { setSelectedId(delivery.id); setError(''); };
               return <article key={delivery.id} className={`driver-route-card departure-card${canDrag ? ' movable' : ''}`}
                 data-delivery-id={delivery.id} draggable={canDrag}
@@ -386,10 +401,11 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
                   </>}
                 </div> : <div className="departure-card-actions">
                   <button type="button" className="btn secondary small" onClick={showDetails}>Ver entrega</button>
-                  {!manager && <button type="button" className="btn secondary small" disabled={!mayRequest(entry, group.number)}
-                    title={route.released ? 'Disponível antes da liberação da rota' : undefined}
-                    onClick={() => askForNext(entry)}>Próxima saída</button>}
+                  <button type="button" className="btn secondary small" disabled={!!blocked}
+                    aria-describedby={blocked ? `move-blocked-${delivery.id}` : undefined}
+                    onClick={() => askForNext(entry, group.number)}>Próxima saída</button>
                 </div>}
+                {blocked && <small className="muted" id={`move-blocked-${delivery.id}`}>{blocked}</small>}
               </article>;
             })}
           </div>
@@ -397,32 +413,32 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
         );
       })}
       {!editing && !total && <Empty title={tab === 'future' ? 'Nenhuma próxima saída encontrada' : 'Nenhuma entrega encontrada'}
-        text={query || status || date || owner ? 'Ajuste a busca ou os filtros.' : tab === 'future' ? 'As entregas aparecem aqui após aprovação do gestor.' : 'Confira as próximas saídas ou aguarde novas entregas liberadas.'} />}
+        text={query || status || date || owner ? 'Ajuste a busca ou os filtros.' : tab === 'future' ? 'As entregas remanejadas aparecem aqui.' : 'Confira as próximas saídas ou aguarde novas entregas liberadas.'} />}
       {!editing && total > limit && <button type="button" className="btn secondary" onClick={() => setLimit(limit + pageSize)}>Mostrar mais entregas</button>}
 
       {(operation || (selected && selectedRoute)) && <Modal key={operation?.kind ?? selectedId} title={title} onClose={closeDialog}>
         {operation ? <form key={operation.kind} onSubmit={confirmOperation}>
-          {operation.kind === 'request' && selectedRoute && selected && <>
+          {operation.kind === 'move' && selectedRoute && selected && <>
             <dl className="departure-detail">
+              <div><dt>Motorista responsável</dt><dd>{selectedRoute.driver_id === profile.id ? profile.name : displayDriver(selectedRoute.driver_id)}</dd></div>
               <div><dt>Cliente</dt><dd>{selected.customer}</dd></div>
               <div><dt>Pedido e NF</dt><dd>{selected.order_number || '—'} · {selected.invoice_number || '—'}</dd></div>
               <div><dt>Rota de origem</dt><dd>{originLabels.get(selectedRoute.id)}</dd></div>
-              <div><dt>Saída atual</dt><dd>{departureLabel(selectedNumber)}</dd></div>
-              {!manager && <div><dt>Destino solicitado</dt><dd>{departureLabel(2)}</dd></div>}
+              <div><dt>Endereço e CEP</dt><dd>{selected.address} · {displayCep(selected.postal_code)}</dd></div>
+              <div><dt>Saída atual</dt><dd>{departureLabel(operation.number)}</dd></div>
+              <div><dt>Saída de destino</dt><dd>{departureLabel(operation.number + 1)}</dd></div>
             </dl>
-            <p>A entrega fica na saída atual até o gestor aprovar a mudança.</p>
-            {manager && <Field label="Destino solicitado"><input name="number" type="number" min={selectedNumber + 1} max={99} defaultValue={selectedNumber + 1} required /></Field>}
           </>}
           {operation.kind === 'review' && <p>{displayDriver(operation.request.driver_id)} · {departureLabel(operation.request.target_number)} · {operation.request.reason}</p>}
           {operation.kind === 'release' ? <p>Confirme a liberação das entregas de {displayDriver(operation.departure.driver_id)} em {displayPlannedDate(operation.departure.planned_date)}.</p>
             : <Field label={operation.kind === 'review' && operation.approve ? 'Observação opcional' : 'Motivo'}>
               <textarea name="reason" rows={3} minLength={operation.kind === 'review' && operation.approve ? undefined : 5} maxLength={1000}
-                required={operation.kind === 'request' || !operation.approve} />
+                required={operation.kind === 'move' || !operation.approve} />
             </Field>}
           {error && <p className="notice error" role="alert">{error}</p>}
           <div className="actions">
             <button type="button" className="btn secondary" onClick={closeDialog} disabled={busy}>Voltar</button>
-            <button className="btn primary" disabled={busy}>{busy ? 'Salvando…' : 'Confirmar'}</button>
+            <button className="btn primary" disabled={busy}>{busy ? 'Salvando…' : operation.kind === 'move' ? 'Confirmar mudança de saída' : 'Confirmar'}</button>
           </div>
         </form> : selected && selectedRoute && <>
           <h3>{selected.customer}</h3>
@@ -438,7 +454,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
           {selected.status === 'pending' && selectedRoute.state === 'planned' && selectedRoute.released && (
             <p className="muted">Mudanças de saída estão disponíveis antes da liberação da rota.</p>
           )}
-          <DeliveryHistory key={selected.id} id={selected.id} />
+          <DeliveryHistory key={selected.id} id={selected.id} people={people} />
           {!!selectedHistory.length && <details className="departure-history" open={selectedHistory.some((request) => request.status === 'pending')}>
             <summary>Histórico de mudanças de saída</summary>
             <ul>{selectedHistory.map((request) => <li key={request.id}>
@@ -447,7 +463,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
             </li>)}</ul>
           </details>}
           <div className="actions">
-            {canRequest && <button className="btn secondary" onClick={() => askForNext({ delivery: selected, route: selectedRoute })}>{manager ? 'Programar outra saída' : 'Próxima saída'}</button>}
+            {canMove && <button className="btn secondary" onClick={() => askForNext({ delivery: selected, route: selectedRoute }, selectedNumber)}>Próxima saída</button>}
           </div>
         </>}
       </Modal>}

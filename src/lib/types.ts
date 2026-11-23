@@ -122,6 +122,7 @@ export const eventLabel: Record<string, string> = {
   distribution_approved: 'Distribuição aprovada pelo gestor',
   departure_requested: 'Mudança de saída solicitada',
   departure_approved: 'Mudança de saída aprovada',
+  departure_moved: 'Entrega movida para a próxima saída',
   departure_rejected: 'Mudança de saída rejeitada',
   departure_received: 'Entrega incluída na saída',
   departure_released: 'Saída liberada pelo gestor',

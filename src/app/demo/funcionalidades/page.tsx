@@ -105,10 +105,9 @@ export default function DemoFeatures() {
           para a gestora para acompanhar os indicadores.
         </li>
         <li>
-          Reinicie a demonstração e, como gestora, deixe a rota “Centro ·
-          manhã” aguardando liberação. Como Ana, solicite a segunda saída pelo
-          cartão. A gestora pode aprovar e liberar em “Saídas e solicitações”.
-          Ana pode consultar o pedido em “Próximas saídas”.
+          Como Marina, abra “Saídas e solicitações” e use “Próxima saída” no
+          cartão da rota em preparação. Informe o motivo e confirme. Consulte o
+          pedido em “Próximas saídas” e troque para Ana para mover o pedido mais uma vez.
         </li>
       </ol>
       <p>
