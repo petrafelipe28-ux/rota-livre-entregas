@@ -75,7 +75,17 @@ export default function RoutePanel({
   initialMap?: boolean;
   initialDeliveryId?: string;
   startBlocked?: boolean;
-  departureMap?: { items: Delivery[]; label: string; select: (id: string) => void; back: () => void };
+  departureMap?: {
+    items: Delivery[];
+    label: string;
+    routeLabels: ReadonlyMap<string, string>;
+    releasedRoutes: ReadonlySet<string>;
+    select: (id: string) => void;
+    back: () => void;
+    groupKey: string;
+    groups: { key: string; label: string }[];
+    changeGroup: (key: string) => void;
+  };
   planning?: { routes: Route[]; deliveries: Delivery[] };
   onRefresh: () => Promise<void>;
   notify: (message: string, error?: boolean) => void;
@@ -107,7 +117,7 @@ export default function RoutePanel({
     setChosen([]);
   }
   useEffect(() => {
-    if (reviewingDeparture && initialDeliveryId && window.matchMedia('(max-width: 760px)').matches) {
+    if (reviewingDeparture && window.matchMedia('(max-width: 760px)').matches) {
       mapColumn.current?.scrollIntoView({ block: 'start' });
       mobileBackButton.current?.focus({ preventScroll: true });
       return;
@@ -121,17 +131,24 @@ export default function RoutePanel({
     next = nextDelivery(draft),
     done = items.filter((d) => d.status === 'delivered').length;
   const changed = draft.some((d, i) => items[i]?.id !== d.id),
-    editable = departureMap ? route.state === 'planned' && items.every((item) => item.status === 'pending') : route.state !== 'completed';
+    editable = departureMap ? route.released && route.state === 'planned' && items.every((item) => item.status === 'pending') : route.state !== 'completed';
   const departureItems = departureMap?.items;
   const mapItems = useMemo(() => {
     if (!departureItems) return draft;
+    if (!changed) return departureItems;
     let cursor = 0;
     return departureItems.map((item) => {
       if (item.route_id !== route.id) return item;
       const edited = draft[cursor++];
       return edited ? { ...edited, position: item.position } : item;
     });
-  }, [departureItems, draft, route.id]);
+  }, [departureItems, changed, draft, route.id]);
+  const localPositions = new Map(draft.map((delivery, index) => [delivery.id, index]));
+  const nextStop = departureMap ? nextDelivery(mapItems.filter((delivery) => departureMap.releasedRoutes.has(delivery.route_id))) : next;
+  function selectMapStop(id: string) {
+    if (localPositions.has(id)) setSelected(id);
+    else departureMap?.select(id);
+  }
   const positionInMap = useMemo(() => new Map(mapItems.map((item) => [item.id, item.position])), [mapItems]);
   const moveTargets = detail?.status === 'pending' && planning && profile.role === 'manager'
     ? planning.routes.filter((target) => samePlanningDay(route, target))
@@ -350,7 +367,7 @@ export default function RoutePanel({
           </p>
         </div>
         <div className="route-summary-actions">
-          <button className="btn secondary" onClick={history}>
+          <button className="btn secondary" onClick={history} disabled={reviewingDeparture && !route.released}>
             <History size={17} />
             <span>Histórico</span>
           </button>
@@ -491,7 +508,7 @@ export default function RoutePanel({
         <div className="stops-panel panel">
           <div className="stops-title">
             <h3>
-              {displayLabel ? 'Pedidos da rota' : 'Suas paradas'} <span>{items.length}</span>
+              {departureMap ? 'Paradas da saída' : displayLabel ? 'Pedidos da rota' : 'Suas paradas'} <span>{mapItems.length}</span>
             </h3>
             <span className="muted">Ordem manual</span>
           </div>
@@ -506,17 +523,21 @@ export default function RoutePanel({
             />
           ) : (
             <div className="stops-list">
-              {draft.map((d, i) => (
+              {mapItems.map((d) => {
+                const localIndex = localPositions.get(d.id);
+                const editableStop = editable && localIndex !== undefined && d.status !== 'delivered';
+                return (
                 <article
                   key={d.id}
+                  data-delivery-id={d.id}
                   className={
                     'stop-card ' +
                     (d.id === selected ? 'active ' : '') +
-                    (d.id === next?.id ? 'next-stop ' : '') +
+                    (d.id === nextStop?.id ? 'next-stop ' : '') +
                     (d.status === 'delivered' ? 'delivered' : '')
                   }
                   draggable={
-                    editable && !builder && d.status !== 'delivered' && !busy
+                    editableStop && !builder && !busy
                   }
                   onDragStart={(e) => {
                     setDragged(d.id);
@@ -525,25 +546,25 @@ export default function RoutePanel({
                   }}
                   onDragEnd={() => setDragged(null)}
                   onDragOver={(e) => {
-                    if (d.status !== 'delivered') e.preventDefault();
+                    if (editableStop && !builder) e.preventDefault();
                   }}
                   onDrop={(e) => {
                     e.preventDefault();
-                    if (dragged && editable && !builder && !busy)
-                      setDraft(reorder(draft, dragged, i));
+                    if (dragged && localIndex !== undefined && editableStop && !builder && !busy)
+                      setDraft(reorder(draft, dragged, localIndex));
                     setDragged(null);
                   }}
                 >
                   <div className="stop-card-top">
                     <button
                       className="stop-main"
-                      onClick={() => setSelected(d.id)}
+                      onClick={() => selectMapStop(d.id)}
                       aria-label={`Detalhes da parada ${positionInMap.get(d.id) ?? d.position}: ${d.customer}`}
                     >
                       <span
                         className={
                           'sequence-number ' +
-                          (d.id === next?.id ? 'is-next' : '')
+                          (d.id === nextStop?.id ? 'is-next' : '')
                         }
                       >
                         {d.status === 'delivered' ? (
@@ -554,14 +575,14 @@ export default function RoutePanel({
                       </span>
                       <span>
                         <span className="stop-kicker">
-                          {d.id === next?.id
+                          {d.id === nextStop?.id
                             ? 'PRÓXIMA ENTREGA'
                             : `PARADA ${positionInMap.get(d.id) ?? d.position}`}
                         </span>
                         <strong>{d.customer}</strong>
                       </span>
                     </button>
-                    {editable && d.status !== 'delivered' && !builder && (
+                    {editableStop && !builder && (
                       <GripVertical
                         className="drag-handle"
                         size={18}
@@ -570,10 +591,14 @@ export default function RoutePanel({
                     )}
                   </div>
                   <div className="stop-body">
+                    {departureMap && <p className="muted">Rota de origem {departureMap.routeLabels.get(d.route_id)} · {departureMap.label}</p>}
                     <DeliveryInformation delivery={d} />
+                    {departureMap && !verifiedDeliveryCoordinates(d) && (
+                      <p className="text-warning">Endereço aguardando conferência do gestor</p>
+                    )}
                   </div>
                   <div className="stop-actions">
-                    {builder && d.status !== 'delivered' ? (
+                    {builder && editableStop ? (
                       <button
                         className={
                           'btn small ' +
@@ -596,12 +621,12 @@ export default function RoutePanel({
                     ) : (
                       <button
                         className="text-btn"
-                        onClick={() => setSelected(d.id)}
+                        onClick={() => selectMapStop(d.id)}
                       >
                         Ver entrega <ChevronRight size={15} />
                       </button>
                     )}
-                    {editable && !builder && d.status !== 'delivered' && (
+                    {editableStop && localIndex !== undefined && !builder && (
                       <span className="reorder-buttons">
                         <button
                           className="icon-btn"
@@ -609,7 +634,7 @@ export default function RoutePanel({
                           disabled={
                             busy ||
                             !draft
-                              .slice(0, i)
+                              .slice(0, localIndex)
                               .some((x) => x.status !== 'delivered')
                           }
                           onClick={() => move(d.id, -1)}
@@ -622,7 +647,7 @@ export default function RoutePanel({
                           disabled={
                             busy ||
                             !draft
-                              .slice(i + 1)
+                              .slice(localIndex + 1)
                               .some((x) => x.status !== 'delivered')
                           }
                           onClick={() => move(d.id, 1)}
@@ -633,25 +658,28 @@ export default function RoutePanel({
                     )}
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
         {mapVisible && (
           <div className="map-column" ref={mapColumn}>
             {departureMap && (
-              <button type="button" className="btn secondary map-return-to-cards" ref={mobileBackButton} onClick={departureMap.back}>
-                <ArrowLeft size={17} aria-hidden="true" /> Voltar às minhas entregas
-              </button>
+              <div className="driver-map-controls">
+                <button type="button" className="btn secondary" ref={mobileBackButton} onClick={departureMap.back}>
+                  <ArrowLeft size={17} aria-hidden="true" /> Voltar às minhas entregas
+                </button>
+                <select aria-label="Selecionar saída no mapa" value={departureMap.groupKey} onChange={(event) => departureMap.changeGroup(event.target.value)}>
+                  {departureMap.groups.map((group) => <option key={group.key} value={group.key}>{group.label}</option>)}
+                </select>
+              </div>
             )}
             <DeliveryMap
               items={mapItems}
               selected={selected}
-              onSelect={(id) => {
-                if (draft.some((item) => item.id === id)) setSelected(id);
-                else departureMap?.select(id);
-              }}
-              nextId={(departureMap ? nextDelivery(mapItems) : next)?.id}
+              onSelect={selectMapStop}
+              nextId={nextStop?.id}
               centerSelected={!!departureMap}
             />
             {detail ? (
@@ -721,13 +749,13 @@ export default function RoutePanel({
                     ))}
                   <button
                     className="btn primary"
-                    disabled={!!departureMap && !verifiedDeliveryCoordinates(detail)}
+                    disabled={reviewingDeparture && (!route.released || !verifiedDeliveryCoordinates(detail))}
                     onClick={() => openModal('navigate')}
                   >
                     <Navigation size={16} />
                     Abrir GPS
                   </button>
-                  {route.state === 'in_progress' &&
+                  {(!reviewingDeparture || route.released) && route.state === 'in_progress' &&
                     detail.status !== 'delivered' && (
                       <button
                         className="btn secondary"

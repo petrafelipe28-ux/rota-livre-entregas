@@ -62,9 +62,10 @@ type OrderEdit = {
   editable: Set<string>;
 };
 
-export default function DeliveryDepartures({ profile, people, routes, deliveries, onRefresh, onOpenRoute, orders, active = true, onDirtyChange, discardRevision }: {
+export default function DeliveryDepartures({ profile, people, routes, deliveries, onRefresh, onOpenMap, onDeparturesChange, orders, active = true, onDirtyChange, discardRevision }: {
   profile: Profile; people: Profile[]; routes: Route[]; deliveries: Delivery[];
-  onRefresh: () => Promise<void>; onOpenRoute?: (entry: DepartureEntry, group: DepartureGroup) => void;
+  onRefresh: () => Promise<void>; onOpenMap?: (groupKey: string) => void;
+  onDeparturesChange?: (waves: DeliveryDeparture[], driverId: string) => void;
   orders?: DepartureOrder[] | null; active?: boolean; onDirtyChange?: (dirty: boolean) => void; discardRevision?: number;
 }) {
   const manager = profile.role === 'manager';
@@ -112,12 +113,13 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
         allRows<DepartureRequest>('delivery_departure_requests'),
       ]);
       setDepartures(waves);
+      onDeparturesChange?.(waves, profile.id);
       setRequests(moves.sort((a, b) => b.created_at.localeCompare(a.created_at)));
       setAvailable(true);
     } catch {
       setAvailable(false);
     }
-  }, []);
+  }, [onDeparturesChange, profile.id]);
   useEffect(() => {
     if (!active || dirty) return;
     const initial = window.setTimeout(() => void load(), 0);
@@ -259,6 +261,11 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
           <button type="button" className="btn secondary" aria-pressed={tab === 'future'} onClick={() => { setTab('future'); setChosen(''); setLimit(pageSize); }}>
             Próximas saídas
           </button>
+          {onOpenMap && <button type="button" className="btn secondary" onClick={() => {
+            const preferred = activeGroups.find((group) => group.key === chosen)
+              ?? matching.find((group) => group.visibleEntries.length > 0);
+            onOpenMap(preferred?.key ?? activeGroups[0]?.key ?? '');
+          }}><MapIcon size={17} aria-hidden="true" /> Ver mapa</button>}
         </div>
       </div>}
       {!editing && <div className="departure-filters">
@@ -345,7 +352,6 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
               const after = index >= 0 ? movable[index + 1] : undefined;
               const canDrag = !!editing && index >= 0 && !busy;
               const requested = requestedIds.has(delivery.id);
-              const openMap = () => onOpenRoute?.(entry, group);
               const showDetails = () => { setSelectedId(delivery.id); setError(''); };
               return <article key={delivery.id} className={`driver-route-card departure-card${canDrag ? ' movable' : ''}`}
                 data-delivery-id={delivery.id} draggable={canDrag}
@@ -380,7 +386,6 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
                   </>}
                 </div> : <div className="departure-card-actions">
                   <button type="button" className="btn secondary small" onClick={showDetails}>Ver entrega</button>
-                  {onOpenRoute && <button type="button" className="btn secondary small" disabled={!route.released} onClick={openMap}><MapIcon size={15} /> Ver mapa</button>}
                   {!manager && <button type="button" className="btn secondary small" disabled={!mayRequest(entry, group.number)}
                     title={route.released ? 'Disponível antes da liberação da rota' : undefined}
                     onClick={() => askForNext(entry)}>Próxima saída</button>}
@@ -443,10 +448,6 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
           </details>}
           <div className="actions">
             {canRequest && <button className="btn secondary" onClick={() => askForNext({ delivery: selected, route: selectedRoute })}>{manager ? 'Programar outra saída' : 'Próxima saída'}</button>}
-            {selectedRoute.released && selectedGroup && onOpenRoute && <button className="btn primary" onClick={() => {
-              setSelectedId('');
-              onOpenRoute({ delivery: selected, route: selectedRoute }, selectedGroup);
-            }}>Ver mapa</button>}
           </div>
         </>}
       </Modal>}

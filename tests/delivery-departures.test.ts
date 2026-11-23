@@ -102,19 +102,22 @@ test('a sequência entre rotas é persistida e projetada com as mesmas posiçõe
   assert.throws(() => demo.rpc('save_departure_order', args), /alterada|autorizada/);
 });
 
-test('a ordem mantém posições fixas e o mapa usa somente rotas liberadas e coordenadas válidas', () => {
+test('o mapa mantém na sequência as paradas autorizadas de rotas retidas e sem coordenadas conferidas', () => {
   const { routes, deliveries } = seedDemo();
   const center = routes.find((route) => route.id === 'demo-route-centro')!;
   center.released = false;
+  deliveries[0].address_verified = false;
   const group = buildDepartureGroups(routes, deliveries, [], ana)[0];
   const editable = editableDepartureDeliveries(group.entries);
   const ids = group.entries.map(({ delivery }) => delivery.id);
   assert.deepEqual(moveDepartureDelivery(ids, ids[7], ids[6], editable).slice(0, 6), ids.slice(0, 6));
   assert.deepEqual(moveDepartureDelivery(ids, ids[7], ids[0], editable), ids);
   const map = departureMapItems(group);
-  assert.equal(map.length, 3);
-  assert.equal(map[0].position, 7);
-  assert.equal(verifiedDeliveryCoordinates({ ...map[0], address_verified: false }), null);
-  assert.equal(verifiedDeliveryCoordinates({ ...map[0], lat: 91 }), null);
-  assert.ok(verifiedDeliveryCoordinates(map[0]));
+  assert.deepEqual(map.map((item) => item.id), ids);
+  assert.equal(map[0].position, 1);
+  assert.equal(map[6].position, 7);
+  assert.equal(verifiedDeliveryCoordinates(map[0]), null);
+  assert.equal(verifiedDeliveryCoordinates({ ...map[6], lat: 91 }), null);
+  assert.ok(verifiedDeliveryCoordinates(map[6]));
+  assert.equal(map.some((item) => item.route_id === 'demo-route-norte'), false);
 });

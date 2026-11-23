@@ -116,7 +116,7 @@ export type DepartureGroup = {
 };
 
 export function departureMapItems(group: DepartureGroup) {
-  return group.entries.flatMap(({ delivery, route }, index) => route.released ? [{ ...delivery, position: index + 1 }] : []);
+  return group.entries.map(({ delivery }, index) => ({ ...delivery, position: index + 1 }));
 }
 
 const normalize = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('pt-BR').trim();

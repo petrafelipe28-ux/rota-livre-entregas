@@ -31,12 +31,12 @@ import {
 import type { User as AuthUser } from '@supabase/supabase-js';
 import { allRows, configured, db, rpc } from '@/lib/supabase';
 import { demoStore, DEMO_MANAGER } from '@/lib/demo';
-import type { Profile, Route, Delivery, DepartureOrder, Vehicle } from '@/lib/types';
+import type { Profile, Route, Delivery, DeliveryDeparture, DepartureOrder, Vehicle } from '@/lib/types';
 import { statusLabel, routeLabel } from '@/lib/types';
 import { downloadDeliveries, exportRows } from '@/lib/delivery-export';
-import { driverRoutes } from '@/lib/driver-routes';
+import { displayPlannedDate } from '@/lib/delivery-display';
 import { operationDrivers } from '@/lib/driver-operation';
-import { buildDepartureGroups, departureLabel, departureMapItems, routeOriginLabels, type DepartureEntry, type DepartureGroup } from '@/lib/delivery-departures';
+import { buildDepartureGroups, departureLabel, departureMapItems, routeOriginLabels } from '@/lib/delivery-departures';
 import Auth from './auth';
 import RoutePanel from './route-panel';
 import DeliveryOperations from './delivery-operations';
@@ -101,7 +101,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   const [discardRevision, setDiscardRevision] = useState(0);
   const [driverDeliveryId, setDriverDeliveryId] = useState<string>();
   const [operationDriverId, setOperationDriverId] = useState<string | null>(null);
-  const [driverDeparture, setDriverDeparture] = useState<Pick<DepartureGroup, 'date' | 'plan' | 'number'> | null>(null);
+  const [driverMapKey, setDriverMapKey] = useState<string | null>(null);
+  const [driverDepartures, setDriverDepartures] = useState<DeliveryDeparture[]>([]);
   const [departureOrders, setDepartureOrders] = useState<DepartureOrder[] | null>(null);
   const cardScroll = useRef(0);
   const returnScroll = useRef<number | null>(null);
@@ -115,10 +116,14 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     setRouteId(null);
     setOperationDriverId(null);
     setDriverDeliveryId(undefined);
-    setDriverDeparture(null);
+    setDriverMapKey(null);
+    setDriverDepartures([]);
     setDepartureOrders(null);
     setModal(null);
     setDirty(false);
+  }, []);
+  const updateDriverDepartures = useCallback((waves: DeliveryDeparture[], driverId: string) => {
+    if (currentAuthId.current === driverId) setDriverDepartures(waves);
   }, []);
   function discardAllowed() {
     if (!dirty) return true;
@@ -219,27 +224,32 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     return () => window.clearTimeout(timer);
   }, [authUser, refresh]);
   const selected = routes.find((r) => r.id === routeId);
-  const driverEntries = useMemo(
-    () => profile?.role === 'driver' ? driverRoutes(routes, deliveries, profile.id) : [],
-    [routes, deliveries, profile],
+  const driverGroups = useMemo(
+    () => driverMapKey !== null && profile?.role === 'driver'
+      ? buildDepartureGroups(routes, deliveries, driverDepartures, profile.id, departureOrders ?? [])
+      : [],
+    [routes, deliveries, driverMapKey, driverDepartures, departureOrders, profile],
   );
-  const openedDriverRoute = driverEntries.find((entry) => entry.route.id === routeId);
+  const driverGroup = driverGroups.find((group) => group.key === driverMapKey) ?? driverGroups[0];
+  const driverRoute = driverGroup && (
+    driverGroup.entries.find(({ route }) => route.id === routeId) ??
+    driverGroup.entries.find(({ route }) => route.state === 'in_progress' && route.released) ??
+    driverGroup.entries.find(({ route }) => route.released) ??
+    driverGroup.entries[0]
+  ).route;
   const originLabels = useMemo(() => routeOriginLabels(routes), [routes]);
-  const driverMapItems = useMemo(() => {
-    if (!driverDeparture || profile?.role !== 'driver') return [];
-    const group = buildDepartureGroups(routes, deliveries, driverDeparture.plan ? [driverDeparture.plan] : [],
-      profile.id, departureOrders ?? []).find((entry) => entry.date === driverDeparture.date && entry.plan?.id === driverDeparture.plan?.id);
-    return group ? departureMapItems(group) : [];
-  }, [routes, deliveries, driverDeparture, departureOrders, profile]);
+  const driverMapItems = useMemo(() => driverGroup ? departureMapItems(driverGroup) : [], [driverGroup]);
+  const driverRouteItems = useMemo(() => driverGroup?.entries.filter(({ route }) => route.id === driverRoute?.id)
+    .map(({ delivery }) => delivery).sort((a, b) => a.position - b.position) ?? [], [driverGroup, driverRoute]);
   useEffect(() => {
-    if (routeId || page !== 'routes' || returnScroll.current === null) return;
+    if (driverMapKey !== null || page !== 'routes' || returnScroll.current === null) return;
     const top = returnScroll.current;
     const frame = requestAnimationFrame(() => {
       window.scrollTo(0, top);
       returnScroll.current = null;
     });
     return () => cancelAnimationFrame(frame);
-  }, [routeId, page]);
+  }, [driverMapKey, page]);
   const routeDeliveries = useMemo(
     () =>
       deliveries
@@ -467,10 +477,11 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     setFilter('all');
     setDate('');
     if (manager || p === 'routes') {
-      if (!manager && routeId) returnScroll.current = cardScroll.current;
+      if (!manager && driverMapKey !== null) returnScroll.current = cardScroll.current;
       setRouteId(originalRouteId ?? null);
       setOperationDriverId(null);
-      setDriverDeparture(null);
+      setDriverMapKey(null);
+      setDriverDeliveryId(undefined);
     }
     if (originalRouteId) window.scrollTo(0, 0);
   }
@@ -492,13 +503,19 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     else setOperationDriverId(null);
     window.scrollTo(0, 0);
   }
-  function openDriverRoute({ delivery, route }: DepartureEntry, group: DepartureGroup) {
-    if (!route.released || route.driver_id !== profile?.id || !discardAllowed()) return;
+  function openDriverMap(groupKey: string) {
+    if (!discardAllowed()) return;
     cardScroll.current = window.scrollY;
-    setDriverDeparture({ date: group.date, plan: group.plan, number: group.number });
-    setDriverDeliveryId(delivery.id);
-    setRouteId(route.id);
+    setDriverMapKey(groupKey);
+    setDriverDeliveryId(undefined);
+    setRouteId(null);
     window.scrollTo(0, 0);
+  }
+  function changeDriverMapGroup(groupKey: string) {
+    if (!driverGroups.some((group) => group.key === groupKey) || !discardAllowed()) return;
+    setDriverMapKey(groupKey);
+    setDriverDeliveryId(undefined);
+    setRouteId(null);
   }
   function focusDriverMapStop(id: string) {
     const item = driverMapItems.find((delivery) => delivery.id === id);
@@ -510,9 +527,10 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     if (!discardAllowed()) return;
     returnScroll.current = cardScroll.current;
     setRouteId(null);
-    setDriverDeparture(null);
+    setDriverMapKey(null);
+    setDriverDeliveryId(undefined);
   }
-  const reviewingDriverRoute = page === 'routes' && !manager && !!openedDriverRoute;
+  const reviewingDriverRoute = page === 'routes' && !manager && driverMapKey !== null;
   const reviewingOperation = page === 'routes' && manager && !!(operationDriver || selected);
   return (
     <div className={'app-shell ' + (demo ? 'demo-shell' : '')}>
@@ -976,33 +994,38 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           )}
           {page === 'routes' && !manager && (
             <>
-              <div hidden={!!openedDriverRoute}>
+              <div hidden={reviewingDriverRoute}>
                 <DeliveryDepartures profile={profile} people={drivers} routes={routes} deliveries={deliveries}
-                  onRefresh={refresh} onOpenRoute={openDriverRoute} active={!openedDriverRoute}
+                  onRefresh={refresh} onOpenMap={openDriverMap} onDeparturesChange={updateDriverDepartures} active={!reviewingDriverRoute}
                   orders={departureOrders} onDirtyChange={setDirty} discardRevision={discardRevision} />
               </div>
-              {openedDriverRoute && (
-              <section className="driver-route-review" aria-label={`Conferência da ${openedDriverRoute.label}`}>
-                <button type="button" className="btn secondary driver-route-back" onClick={() => closeDriverRoute()}>
-                  <ArrowLeft size={17} aria-hidden="true" /> Voltar às minhas entregas
-                </button>
-                <RoutePanel
-                  key={openedDriverRoute.route.id}
-                  route={openedDriverRoute.route}
-                  items={openedDriverRoute.deliveries}
-                  displayLabel={originLabels.get(openedDriverRoute.route.id) ?? openedDriverRoute.label}
+              {reviewingDriverRoute && (
+              <section className="driver-route-review" aria-label="Mapa das minhas entregas">
+                {driverGroup && driverRoute ? <RoutePanel
+                  key={`${driverGroup.key}:${driverRoute.id}`}
+                  route={driverRoute}
+                  items={driverRouteItems}
+                  displayLabel={originLabels.get(driverRoute.id) ?? driverRoute.name}
                   initialDeliveryId={driverDeliveryId}
-                  startBlocked={driverEntries.some(({ route }) => route.id !== routeId && route.state === 'in_progress')}
-                  departureMap={driverDeparture ? {
-                    items: driverMapItems, label: departureLabel(driverDeparture.number), select: focusDriverMapStop, back: closeDriverRoute,
-                  } : undefined}
+                  startBlocked={routes.some((route) => route.driver_id === profile.id && route.id !== driverRoute.id && route.state === 'in_progress')}
+                  departureMap={{
+                    items: driverMapItems, label: departureLabel(driverGroup.number), routeLabels: originLabels,
+                    releasedRoutes: new Set(driverGroup.entries.filter(({ route }) => route.released).map(({ route }) => route.id)),
+                    select: focusDriverMapStop, back: closeDriverRoute, groupKey: driverGroup.key, changeGroup: changeDriverMapGroup,
+                    groups: driverGroups.map((group) => ({ key: group.key, label: `${departureLabel(group.number)} · ${displayPlannedDate(group.date)}` })),
+                  }}
                   profile={profile}
                   drivers={drivers}
                   vehicles={vehicles}
                   onRefresh={refresh}
                   notify={notify}
                   onDirtyChange={setDirty}
-                />
+                /> : <>
+                <button type="button" className="btn secondary driver-route-back" onClick={closeDriverRoute}>
+                  <ArrowLeft size={17} aria-hidden="true" /> Voltar às minhas entregas
+                </button>
+                <Empty title="Nenhuma entrega para mostrar no mapa" text="As suas paradas aparecerão aqui quando houver entregas atribuídas." />
+                </>}
               </section>
               )}
             </>

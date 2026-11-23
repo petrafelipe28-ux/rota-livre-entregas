@@ -95,7 +95,7 @@ export default function DemoFeatures() {
         <li>Abra a demonstração como gestora e navegue pelo painel.</li>
         <li>No seletor “Testar como”, escolha a motorista Ana.</li>
         <li>
-          Abra um cartão, confira os dados e selecione “Ver mapa”.
+          Em “Minhas entregas”, selecione “Ver mapa” no topo da tela.
           No mapa, toque em um marcador e use “Colocar como próxima”.
         </li>
         <li>Use “Escolher sequência” ou os botões de subir/descer e salve.</li>

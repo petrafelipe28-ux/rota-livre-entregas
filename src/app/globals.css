@@ -3751,8 +3751,20 @@ td .text-error {
 .operation-driver-detail .section-label {
   margin-top: 20px;
 }
-.btn.map-return-to-cards {
-  display: none;
+.driver-map-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.driver-map-controls select {
+  flex: 1 1 145px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
 }
 .driver-route-detail .route-summary p,
 .driver-route-detail .route-summary p > span,
@@ -3934,15 +3946,8 @@ td .text-error {
     font-size: 17px;
     margin-top: 3px;
   }
-  .driver-route-review .driver-route-back {
-    display: none;
-  }
   .driver-route-review .map-column {
     scroll-margin-top: calc(84px + var(--demo-bar-height, 0px));
-  }
-  .driver-route-review .btn.map-return-to-cards {
-    display: inline-flex;
-    align-self: flex-start;
   }
   .driver-route-detail .route-stats {
     grid-template-columns: repeat(3, minmax(0, 1fr));
