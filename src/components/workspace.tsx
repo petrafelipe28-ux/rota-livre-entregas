@@ -52,18 +52,17 @@ const navItems: {
   icon: typeof RouteIcon;
   manager?: boolean;
 }[] = [
-    {
-      id: 'overview',
-      label: 'Visão geral',
-      icon: LayoutDashboard,
-      manager: true,
-    },
-    { id: 'routes', label: 'Minhas entregas', icon: RouteIcon },
-    { id: 'import', label: 'Importar entregas', icon: Upload, manager: true },
-    { id: 'drivers', label: 'Motoristas', icon: Users, manager: true },
-    { id: 'vehicles', label: 'Veículos', icon: Truck, manager: true },
-    { id: 'departures', label: 'Saídas e solicitações', icon: Package, manager: true },
-  ];
+  {
+    id: 'overview',
+    label: 'Visão geral',
+    icon: LayoutDashboard,
+    manager: true,
+  },
+  { id: 'routes', label: 'Minhas entregas', icon: RouteIcon },
+  { id: 'import', label: 'Importar entregas', icon: Upload, manager: true },
+  { id: 'drivers', label: 'Motoristas', icon: Users, manager: true },
+  { id: 'departures', label: 'Saídas e solicitações', icon: Package, manager: true },
+];
 function subscribeOnline(update: () => void) {
   window.addEventListener('online', update);
   window.addEventListener('offline', update);
@@ -912,7 +911,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   />
                 </div>
               </div>
-              <div className="panel reports">
+            <div className="panel reports" style={{ display: 'none' }}>
                 <div className="panel-heading">
                   <div>
                     <h2>Relatório de entregas</h2>
