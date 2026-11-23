@@ -5,7 +5,6 @@ import dynamic from 'next/dynamic';
 import { statusLabel, type Delivery } from '@/lib/types';
 import { verifiedDeliveryCoordinates } from '@/lib/driver-routes';
 import { mapTileSource } from '@/lib/map-config';
-import { isDemo } from '@/lib/demo';
 import { MapPin, LocateFixed, Layers, AlertCircle } from 'lucide-react';
 import { GuarulhosMapMode } from './demo-map-mode';
 import 'leaflet/dist/leaflet.css';
@@ -41,8 +40,7 @@ function LeafletMap({
   const onSelectRef = useRef(onSelect);
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
   const visible = items.filter((delivery) => verifiedDeliveryCoordinates(delivery));
-  const demo = isDemo();
-  const tiles = demo ? undefined : mapTileSource(process.env.NEXT_PUBLIC_MAP_TILES_URL)?.template;
+  const tiles = mapTileSource(process.env.NEXT_PUBLIC_MAP_TILES_URL)?.template;
   useEffect(() => {
     let disposed = false;
     let observer: ResizeObserver | undefined;
@@ -55,15 +53,6 @@ function LeafletMap({
           zoomAnimation: !centerSelected,
         }).setView([-15, -50], 4);
         map.current = instance;
-        if (demo)
-          L.imageOverlay(
-            '/demo-map.svg',
-            [
-              [-23.575, -46.665],
-              [-23.535, -46.615],
-            ],
-            { attribution: 'Cenário fictício · base ilustrativa local' },
-          ).addTo(instance);
         if (tiles) {
           const attribution = document.createElement('span');
           attribution.textContent = process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? '';
@@ -85,7 +74,7 @@ function LeafletMap({
       map.current?.remove();
       map.current = null;
     };
-  }, [tiles, demo, centerSelected]);
+  }, [tiles, centerSelected]);
   useEffect(() => {
     if (!ready || !map.current) return;
     let disposed = false;
@@ -152,11 +141,7 @@ function LeafletMap({
       <div
         className="map-canvas"
         ref={div}
-        aria-label={
-          demo
-            ? 'Mapa ilustrativo da demonstração com locais fictícios'
-            : 'Mapa interativo das entregas com coordenadas conferidas'
-        }
+        aria-label="Mapa interativo das entregas com coordenadas conferidas"
       />
       <div className="map-heading">
         <span>
@@ -187,9 +172,7 @@ function LeafletMap({
       {!tiles && visible.length > 0 && (
         <div className="map-notice">
           <Layers size={15} />{' '}
-          {demo
-            ? 'Mapa ilustrativo · locais e coordenadas fictícios'
-            : 'Coordenadas reais · base cartográfica não configurada'}
+          Coordenadas reais · base cartográfica não configurada
         </div>
       )}
       <div className="map-footer">

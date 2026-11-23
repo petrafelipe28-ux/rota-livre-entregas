@@ -1,4 +1,5 @@
 'use client';
+import { pilotGuide } from '@/lib/guarulhos-pilot';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import {
@@ -586,7 +587,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             </button>
             <a
               className="btn secondary"
-              href="/demo/funcionalidades"
+              href={pilotGuide}
               target="_blank"
               rel="noreferrer"
             >

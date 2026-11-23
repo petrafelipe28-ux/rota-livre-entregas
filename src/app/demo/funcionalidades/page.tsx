@@ -1,10 +1,9 @@
-import { pilotPage, selectsGuarulhos } from '@/lib/guarulhos-pilot';
+import { pilotPage } from '@/lib/guarulhos-pilot';
 
-export default async function DemoFeatures({ searchParams }: PageProps<'/demo/funcionalidades'>) {
-  const guarulhos = selectsGuarulhos((await searchParams).mapa);
+export default function DemoFeatures() {
   return (
     <main className="demo-guide">
-      <a href={guarulhos ? pilotPage : '/demo'} className="text-btn">
+      <a href={pilotPage} className="text-btn">
         ← Voltar à demonstração
       </a>
       <span className="eyebrow">O QUE VOCÊ ESTÁ TESTANDO</span>
@@ -44,8 +43,7 @@ export default async function DemoFeatures({ searchParams }: PageProps<'/demo/fu
           <tr>
             <td>Mapa</td>
             <td>
-              Base ilustrativa local, coordenadas fictícias, sem chamadas a
-              terceiros.
+              Cartografia real de Guarulhos e paradas de demonstração identificadas.
             </td>
             <td>
               Coordenadas conferidas pelo gestor. Base externa opcional após

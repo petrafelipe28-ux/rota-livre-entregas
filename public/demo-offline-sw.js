@@ -9,7 +9,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin || request.headers.has('range')) return;
 
-  if (request.mode === 'navigate' && url.pathname === '/demo' && url.searchParams.get('mapa') === 'guarulhos') {
+  if (request.mode === 'navigate' && url.pathname === '/demo') {
+    if (url.searchParams.get('mapa') !== 'guarulhos') {
+      event.respondWith(Response.redirect(new URL(pilot, url.origin), 307));
+      return;
+    }
     event.respondWith((async () => {
       const saved = await caches.match(pilot, { cacheName });
       if (!saved) return fetch(request);

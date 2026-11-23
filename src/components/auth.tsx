@@ -1,4 +1,5 @@
 'use client';
+import { pilotPage } from '@/lib/guarulhos-pilot';
 import { useState } from 'react';
 import {
   ArrowRight,
@@ -228,7 +229,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
           )}
           {!demo && (
             <div className="demo-entry">
-              <a className="btn primary large" href="/demo">
+              <a className="btn primary large" href={pilotPage}>
                 Experimentar demonstração <ArrowRight size={18} />
               </a>
               <small>Dados fictícios e isolados · não exige Supabase</small>
