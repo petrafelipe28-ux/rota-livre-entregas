@@ -63,7 +63,7 @@ const navItems: {
   { id: 'routes', label: 'Minhas entregas', icon: RouteIcon },
   { id: 'import', label: 'Importar entregas', icon: Upload, manager: true },
   { id: 'drivers', label: 'Motoristas', icon: Users, manager: true },
-  { id: 'departures', label: 'Saídas e solicitações', icon: Package, manager: true },
+{ id: 'departures', label: 'Saída dos motoristas', icon: Package, manager: true },
 ];
 function subscribeOnline(update: () => void) {
   window.addEventListener('online', update);
@@ -458,7 +458,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   const names: Record<Page, string> = {
     overview: 'Visão geral',
     routes: manager ? 'Rotas de entrega' : 'Minhas entregas',
-    departures: 'Saídas e solicitações',
+    departures: 'Saída dos motoristas'
     import: 'Importar entregas',
     drivers: 'Motoristas',
     vehicles: 'Veículos',
@@ -705,8 +705,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           {!reviewingDriverRoute && !reviewingOperation && <div className="page-heading">
             <div>
               {manager && <span className="eyebrow">CONTROLE COM CLAREZA</span>}
-              <h1>{title}</h1>
-              <p>
+              <p> {title}</h1>
+              <p> 
                 {page === 'routes'
                   ? `Olá, ${profile.name.split(' ')[0]}. ${manager ? 'Organize as entregas e acompanhe sua equipe.' : 'Confira suas entregas e organize as saídas.'}`
                   : page === 'overview'
