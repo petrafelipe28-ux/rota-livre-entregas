@@ -4010,3 +4010,13 @@ td .text-error {
   .financial-stats .dashboard-stat:last-child { display: block; grid-column: auto; }
   .financial-stats .dashboard-stat:last-child > .stat-icon { margin-bottom: 14px; }
 }
+
+
+
+.financial-stats .dashboard-stat > strong {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  font-size: clamp(13px, 1.35vw, 18px);
+  letter-spacing: -0.5px;
+}
