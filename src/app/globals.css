@@ -4056,8 +4056,10 @@ td .text-error {
   margin: 0;
   color: #302029;
   font-variant-numeric: tabular-nums;
-  font-size: clamp(18px, 12cqi, 32px);
-  letter-spacing: -.045em;
+  font-size: clamp(13px, 1.35vw, 18px);
+  overflow-wrap: normal;
+  word-break: normal;
+  letter-spacing: -0.5px;
   line-height: 1.22;
   white-space: nowrap;
 }
