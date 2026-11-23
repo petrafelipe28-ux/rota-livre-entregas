@@ -53,7 +53,7 @@ function DeliveryHistory({ id, people }: { id: string; people: Profile[] }) {
         {event.kind === 'departure_moved' && <>
           <p>{people.find((person) => person.id === event.actor_id)?.name ?? (event.data.actor_role === 'manager' ? 'Gestor' : 'Motorista')}</p>
           <p>{departureLabel(Number(event.data.source_number))} → {departureLabel(Number(event.data.destination_number))}</p>
-          <p>{String(event.data.reason ?? '')}</p>
+          {typeof event.data.reason === 'string' && event.data.reason && <p>{event.data.reason}</p>}
         </>}
       </li>)}</ul> : <p>Nenhum evento operacional disponível para esta entrega.</p>}
   </details>;
@@ -462,9 +462,9 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
           </>}
           {operation.kind === 'review' && <p>{displayDriver(operation.request.driver_id)} · {departureLabel(operation.request.target_number)} · {operation.request.reason}</p>}
           {operation.kind === 'release' ? <p>Confirme a liberação das entregas de {displayDriver(operation.departure.driver_id)} em {displayPlannedDate(operation.departure.planned_date)}.</p>
-            : <Field label={operation.kind === 'review' && operation.approve ? 'Observação opcional' : 'Motivo'}>
-              <textarea name="reason" rows={3} minLength={operation.kind === 'review' && operation.approve ? undefined : 5} maxLength={1000}
-                required={operation.kind === 'move' || !operation.approve} />
+            : <Field label={operation.kind === 'move' ? 'Motivo (opcional)' : operation.approve ? 'Observação opcional' : 'Motivo'}>
+              <textarea name="reason" rows={3} minLength={operation.kind === 'review' && !operation.approve ? 5 : undefined} maxLength={1000}
+                required={operation.kind === 'review' && !operation.approve} />
             </Field>}
           {error && <p className="notice error" role="alert">{error}</p>}
           {readOnlyPilot && operation.kind === 'move' && !pilotConnected && <p className="notice warning">{offlineDepartureMessage}</p>}
@@ -488,7 +488,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
             <summary>Histórico de mudanças de saída</summary>
             <ul>{selectedHistory.map((request) => <li key={request.id}>
               <strong>{requestLabel[request.status]} · {departureLabel(request.target_number)}</strong>
-              <p>{request.reason}{request.review_note && ` · ${request.review_note}`}</p>
+              {(request.reason || request.review_note) && <p>{[request.reason, request.review_note].filter(Boolean).join(' · ')}</p>}
             </li>)}</ul>
           </details>}
           <div className="actions">

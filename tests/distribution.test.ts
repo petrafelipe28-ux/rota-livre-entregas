@@ -414,33 +414,38 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       const held = await read();
       await rpc(manager, 'configure_route', held.route_id, held.version, courier, null, true);
       const first = await read();
-      const move = (actor: string, row: typeof first) => rpc(actor, 'move_delivery_to_next_departure',
-        row.id, row.route_id, row.version, 'Ajuste no carregamento');
+      const move = (actor: string, row: typeof first, reason: string | null = '') => rpc(actor, 'move_delivery_to_next_departure',
+        row.id, row.route_id, row.version, reason);
       await assert.rejects(move(other, first), /autorizada/);
       await assert.rejects(move(courier, { ...first, version: Number(first.version) - 1 }), /Rota alterada/);
       const direct = await move(manager, first);
       const second = await read();
       assert.equal(second.number, 2);
       await assert.rejects(move(manager, first), /Rota alterada/);
-      await move(courier, second);
+      await move(courier, second, null);
       const third = await read();
       assert.equal(third.number, 3);
       assert.equal(third.origin_route_id, first.route_id);
       for (const key of ['id','driver_id','postal_code','order_number','invoice_number','invoice_amount','order_amount'])
         assert.equal(third[key], first[key]);
       assert.equal(await read(other), undefined);
-      assert.equal((await as(manager, 'select status from public.delivery_departure_requests where id=$1', [direct]))[0].status, 'approved');
+      assert.deepEqual((await as(manager, 'select status,reason from public.delivery_departure_requests where id=$1', [direct]))[0],
+        { status: 'approved', reason: '' });
       const history = await as(courier, "select actor_id,data,created_at from public.events where delivery_id=$1 and kind='departure_moved' order by created_at", [first.id]);
       assert.deepEqual(history.map((row) => row.actor_id), [manager, courier]);
       assert.deepEqual(history.map((row) => {
         const event = row.data as Record<string, unknown>;
         return [event.source_number, event.destination_number, event.reason];
-      }), [[1, 2, 'Ajuste no carregamento'], [2, 3, 'Ajuste no carregamento']]);
+      }), [[1, 2, ''], [2, 3, '']]);
+      assert.ok(history.every((row) => row.created_at));
       await rpc(manager, 'release_delivery_departure', third.wave, third.wave_version);
       const released = await read();
-      await move(courier, released);
+      await assert.rejects(move(courier, released, 'x'.repeat(1001)), /1000 caracteres/);
+      await move(courier, released, 'OK');
       const fourth = await read();
       assert.equal(fourth.number, 4);
+      const [withReason] = await as(courier, "select data->>'reason' as reason from public.events where delivery_id=$1 and kind='departure_moved' and data->>'destination_number'='4'", [first.id]);
+      assert.equal(withReason.reason, 'OK');
       await rpc(manager, 'release_delivery_departure', fourth.wave, fourth.wave_version);
       const ready = await read();
       await rpc(courier, 'start_route', ready.route_id, ready.version);

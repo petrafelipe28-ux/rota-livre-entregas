@@ -62,8 +62,8 @@ test('Guarulhos permite só a mudança direta online e restaura a simulação ap
   });
   const values = new Map([[pilotOperations, JSON.stringify(seed)]]);
   const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) };
-  const move = (store: DemoStore, delivery: string, source: string, version: number) => store.rpc('move_delivery_to_next_departure', {
-    p_delivery: delivery, p_source: source, p_version: version, p_reason: 'Ajuste de carregamento fictício',
+  const move = (store: DemoStore, delivery: string, source: string, version: number, reason = '') => store.rpc('move_delivery_to_next_departure', {
+    p_delivery: delivery, p_source: source, p_version: version, p_reason: reason,
   });
   const demo = new DemoStore(storage, true);
   const id = 'demo-stop-0-0';
@@ -78,13 +78,15 @@ test('Guarulhos permite só a mudança direta online e restaura a simulação ap
   const second = reloaded.select('deliveries').find((item) => item.id === id)!;
   const route = reloaded.select('routes').find((item) => item.id === second.route_id)!;
   assert.equal(route.origin_route_id, first.id);
-  move(reloaded, id, String(route.id), Number(route.version));
+  move(reloaded, id, String(route.id), Number(route.version), 'OK');
   const third = reloaded.select('deliveries').find((item) => item.id === id)!;
   const thirdRoute = reloaded.select('routes').find((item) => item.id === third.route_id)!;
   assert.ok(reloaded.select('delivery_departures').some((wave) => wave.id === thirdRoute.departure_id && wave.number === 3));
   for (const field of ['id', 'order_number', 'invoice_number', 'postal_code']) assert.equal(third[field], second[field]);
   assert.equal(reloaded.select('deliveries').filter((item) => item.id === id).length, 1);
   assert.equal(reloaded.select('events').filter((item) => item.kind === 'departure_moved' && item.delivery_id === id).length, 2);
+  assert.deepEqual(reloaded.select('events').filter((item) => item.kind === 'departure_moved' && item.delivery_id === id)
+    .map((item) => (item.data as { reason: string }).reason), ['', 'OK']);
   reloaded.choose(DEMO_MANAGER);
   assert.throws(() => move(reloaded, 'demo-stop-2-0', started.id, started.version), /rotas planejadas/);
   assert.throws(() => move(reloaded, 'demo-stop-2-2', started.id, started.version), /rotas planejadas/);

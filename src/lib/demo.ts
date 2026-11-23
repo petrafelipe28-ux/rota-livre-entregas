@@ -669,7 +669,8 @@ export class DemoStore {
     if (!Number.isInteger(number) || number <= (current?.number ?? 1) || number > 99 || (!direct && current?.released_at)
         || (!direct && actor.role === 'driver' && (number !== 2 || route.departure_id)))
       throw new Error('Escolha uma saída futura disponível.');
-    if (reason.length < 5 || reason.length > 1000) throw new Error('Informe o motivo da mudança de saída.');
+    if (reason.length > 1000) throw new Error('O motivo pode ter no máximo 1000 caracteres.');
+    if (!direct && reason.length < 5) throw new Error('Informe o motivo da mudança de saída.');
     if (this.state.delivery_departures.some((wave) => wave.driver_id === route.driver_id
       && wave.planned_date === route.planned_date && wave.number === number && wave.released_at))
       throw new Error('A saída de destino já foi liberada.');
