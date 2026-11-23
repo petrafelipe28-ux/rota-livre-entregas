@@ -63,7 +63,6 @@ const navItems: {
   { id: 'routes', label: 'Minhas entregas', icon: RouteIcon },
   { id: 'import', label: 'Importar entregas', icon: Upload, manager: true },
   { id: 'drivers', label: 'Motoristas', icon: Users, manager: true },
-  { id: 'vehicles', label: 'Veículos', icon: Truck, manager: true },
   { id: 'departures', label: 'Saídas e solicitações', icon: Package, manager: true },
 ];
 function subscribeOnline(update: () => void) {
