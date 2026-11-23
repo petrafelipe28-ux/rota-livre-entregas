@@ -53,6 +53,8 @@ Não houve teste visual automatizado de navegador/celular: a ferramenta de contr
 
 Abra `/demo?mapa=guarulhos` em HTTPS ou em localhost com o build local. Ana abre por padrão. Em **Minhas entregas**, use **Ver mapa**. A base do MapLibre mostra ruas e bairros reais de Guarulhos. A primeira saída tem quatro pedidos de demonstração e a segunda tem dois, na ordem salva. Os pedidos fictícios ficam na lista, sem pontos de entrega no mapa. A demonstração ilustrativa em `/demo` continua disponível e oferece um link **Mapa de Guarulhos**.
 
+Com conexão, use **Próxima saída** no cartão ou nos detalhes de uma entrega elegível. A mudança fictícia fica neste navegador e aparece em **Próximas saídas** e na lista do mapa. Marina pode testar o mesmo fluxo em **Saídas e solicitações**. Em modo offline, a consulta continua e a mudança de saída fica bloqueada.
+
 1. Abra o mapa online e selecione **Preparar mapa offline**. Aguarde a confirmação, o espaço usado e o horário da última sincronização.
 2. Ative o modo avião, recarregue a mesma URL e volte ao mapa. Confira **Modo offline**, os detalhes e a numeração nas duas saídas. Movimente e amplie o mapa para conferir as ruas e os rótulos do recorte.
 3. Troque o perfil durante o teste e confirme que aparecem as paradas do perfil selecionado. Restaure a rede e confira que o indicador offline desaparece. Use **Apagar pacote offline** para remover o arquivo, o retrato das saídas e a cópia da tela.

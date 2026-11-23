@@ -3,7 +3,7 @@ import type { Delivery, DeliveryDeparture, DepartureOrder, DepartureRequest, Dri
 import { duplicateKeys, type ImportRow } from './imports';
 import { samePlanningDay } from './driver-routes';
 import { buildDepartureGroups, departureRouteVersions, editableDepartureDeliveries } from './delivery-departures';
-import { isGuarulhosPilot, pilotProfile, pilotSnapshot } from './guarulhos-pilot';
+import { guarulhosOnline, isGuarulhosPilot, offlineDepartureMessage, pilotOperations, pilotProfile, pilotSnapshot } from './guarulhos-pilot';
 
 // Exclusivo de /demo. Não cria conexão HTTP, sessão Supabase ou usuários reais.
 export const DEMO_KEY = 'rota-livre:demo:v1';
@@ -306,7 +306,9 @@ export class DemoStore {
     this.listeners.forEach((fn) => fn(this.session()));
   }
   reset() {
+    if (this.pilot && navigator.onLine === false) return;
     this.state = this.pilot ? seedGuarulhosDemo() : seedDemo();
+    if (this.pilot) this.storage?.setItem(pilotOperations, JSON.stringify(this.state));
     this.persist();
     this.listeners.forEach((fn) => fn(this.session()));
   }
@@ -327,8 +329,12 @@ export class DemoStore {
   refreshGuarulhos() {
     if (!this.pilot) return;
     const actor = this.state.actor;
-    this.state = { ...seedGuarulhosDemo(), actor };
+    this.state = { ...this.readGuarulhosOperations(), actor };
     this.listeners.forEach((fn) => fn(this.session()));
+  }
+  private readGuarulhosOperations() {
+    const raw = this.storage?.getItem(pilotOperations);
+    return raw ? JSON.parse(raw) as DemoState : seedGuarulhosDemo();
   }
   private ensureDemoWritable() {
     if (this.pilot) throw new Error('O piloto de Guarulhos é somente para consulta.');
@@ -416,10 +422,15 @@ export class DemoStore {
     this.persist();
   }
   rpc(name: string, a: Record<string, unknown>): unknown {
+    const pilotMove = this.pilot && name === 'move_delivery_to_next_departure';
+    if (pilotMove && navigator.onLine === false) throw new Error(offlineDepartureMessage);
+    const savedOperations = pilotMove && this.storage?.getItem(pilotOperations);
+    if (savedOperations) this.state = { ...this.readGuarulhosOperations(), actor: this.state.actor };
     const previous = structuredClone(this.state);
     try {
       const result = this.mutate(name, a);
-      this.persist();
+      if (pilotMove) this.storage?.setItem(pilotOperations, JSON.stringify(this.state));
+      else if (!this.pilot) this.persist();
       return result;
     } catch (error) {
       this.state = previous;
@@ -428,16 +439,16 @@ export class DemoStore {
   }
   private mutate(name: string, a: Record<string, unknown>): unknown {
     if (name === 'get_departure_orders') return this.getDepartureOrders();
-    if (name === 'save_departure_order') return this.saveDepartureOrder(a);
     if (name === 'get_driver_operation') return this.getDriverOperation(String(a.p_driver));
-    this.ensureDemoWritable();
-    if (name === 'set_driver_cargo_limit') return this.setDriverCargoLimit(a);
-    if (name === 'request_delivery_departure') return this.requestDeparture(a);
     if (name === 'move_delivery_to_next_departure') {
       const id = this.requestDeparture(a, true);
       this.reviewDeparture({ p_request: id, p_version: 1, p_approve: true }, true);
       return id;
     }
+    this.ensureDemoWritable();
+    if (name === 'save_departure_order') return this.saveDepartureOrder(a);
+    if (name === 'set_driver_cargo_limit') return this.setDriverCargoLimit(a);
+    if (name === 'request_delivery_departure') return this.requestDeparture(a);
     if (name === 'review_delivery_departure') return this.reviewDeparture(a);
     if (name === 'release_delivery_departure') return this.releaseDeparture(a);
     if (name === 'create_route') {
@@ -958,7 +969,8 @@ export function demoStore() {
   if (!isDemo()) throw new Error('Demonstração disponível somente em /demo.');
   if (!isGuarulhosPilot()) return (singleton ??= new DemoStore(window.localStorage));
   return (guarulhosStore ??= new DemoStore({
-    getItem() {
+    getItem(key) {
+      if (key === pilotOperations) return window.localStorage.getItem(key);
       window.localStorage.removeItem('rota-livre:guarulhos:v1:saidas');
       const pilot = seedGuarulhosDemo();
       const actor = window.localStorage.getItem(pilotProfile) ?? pilot.actor;
@@ -967,12 +979,17 @@ export function demoStore() {
         const saved = JSON.parse(snapshot) as { actor: string; state: DemoState };
         if (saved.actor === actor) return JSON.stringify(saved.state);
       }
-      const state = navigator.onLine ? pilot : { ...pilot, routes: [], deliveries: [], events: [],
+      const operations = window.localStorage.getItem(pilotOperations);
+      const state: DemoState = navigator.onLine ? (operations ? JSON.parse(operations) : pilot) : { ...pilot, routes: [], deliveries: [], events: [],
         delivery_departures: [], departureOrders: [] };
       state.actor = actor || null;
       return JSON.stringify(state);
     },
-    setItem(_key, value) {
+    setItem(key, value) {
+      if (key === pilotOperations) {
+        window.localStorage.setItem(key, value);
+        return;
+      }
       const actor = JSON.parse(value).actor ?? '';
       const previous = window.localStorage.getItem(pilotProfile) ?? 'demo-driver-ana';
       if (!actor || actor !== previous) window.localStorage.removeItem(pilotSnapshot);
@@ -1012,6 +1029,22 @@ export function demoClient(): SupabaseClient {
     },
     rpc: async (name: string, args: Record<string, unknown>) => {
       try {
+        if (isGuarulhosPilot() && name === 'move_delivery_to_next_departure') {
+          const move = async () => {
+            const actor = store.session()?.user.id;
+            if (!await guarulhosOnline()) throw new Error(offlineDepartureMessage);
+            if (!actor || store.session()?.user.id !== actor
+              || (window.localStorage.getItem(pilotProfile) ?? 'demo-driver-ana') !== actor)
+              throw new Error('O perfil mudou. Atualize a lista antes de continuar.');
+            const data = store.rpc(name, args);
+            if (guarulhosDeliveriesSyncTime()) {
+              try { saveGuarulhosDeliveries(actor); }
+              catch { /* A movimentação fictícia já foi gravada. O retrato offline será atualizado na próxima consulta. */ }
+            }
+            return { data, error: null };
+          };
+          return await (navigator.locks ? navigator.locks.request(pilotOperations, move) : move());
+        }
         return { data: store.rpc(name, args), error: null };
       } catch (error) {
         return { data: null, error };

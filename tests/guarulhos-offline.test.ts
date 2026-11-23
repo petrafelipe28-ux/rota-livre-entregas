@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { FileSource, PMTiles } from 'pmtiles';
 import { NextRequest } from 'next/server';
-import { DemoStore, seedGuarulhosDemo } from '../src/lib/demo';
-import { pilotArchive, pilotBytes, pilotPage, selectsGuarulhos } from '../src/lib/guarulhos-pilot';
+import { DEMO_MANAGER, DemoStore, seedGuarulhosDemo } from '../src/lib/demo';
+import { pilotArchive, pilotBytes, pilotOperations, pilotPage, selectsGuarulhos } from '../src/lib/guarulhos-pilot';
 import { buildDepartureGroups } from '../src/lib/delivery-departures';
 import { verifiedDeliveryCoordinates } from '../src/lib/driver-routes';
 import { proxy } from '../src/proxy';
@@ -29,7 +29,7 @@ test('o retrato local mantém sequência, saídas, pedidos sem coordenadas e iso
   const demo = new DemoStore(undefined, true);
   const snapshot = demo.offlineSnapshot();
   assert.doesNotMatch(snapshot, /demo-stop-2-/);
-  const restored = new DemoStore({ getItem: () => snapshot, setItem: () => {} }, true);
+  const restored = new DemoStore({ getItem: (key) => key === pilotOperations ? null : snapshot, setItem: () => {} }, true);
   const state = seedGuarulhosDemo();
   const groups = buildDepartureGroups(state.routes, state.deliveries, state.delivery_departures, 'demo-driver-ana', state.departureOrders);
   assert.deepEqual(groups.map((group) => group.number), [1, 2]);
@@ -43,11 +43,60 @@ test('o retrato local mantém sequência, saídas, pedidos sem coordenadas e iso
   assert.equal(oldRestored.select('deliveries')[0].lat, null);
   assert.equal(oldRestored.select('deliveries')[0].address_verified, false);
   assert.deepEqual(restored.select('deliveries'), demo.select('deliveries'));
-  assert.throws(() => restored.rpc('move_delivery_to_next_departure', {}), /somente para consulta/);
+  assert.throws(() => restored.rpc('save_departure_order', {}), /somente para consulta/);
   restored.choose('demo-driver-bruno');
   assert.deepEqual(restored.select('deliveries'), []);
   restored.refreshGuarulhos();
   assert.deepEqual(restored.select('deliveries').map((delivery) => delivery.id), ['demo-stop-2-0', 'demo-stop-2-1', 'demo-stop-2-2']);
+});
+
+test('Guarulhos permite só a mudança direta online e restaura a simulação após recarga', (t) => {
+  const seed = seedGuarulhosDemo();
+  const [first, , started] = seed.routes;
+  let online = true;
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { get onLine() { return online; } } });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  });
+  const values = new Map([[pilotOperations, JSON.stringify(seed)]]);
+  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) };
+  const move = (store: DemoStore, delivery: string, source: string, version: number) => store.rpc('move_delivery_to_next_departure', {
+    p_delivery: delivery, p_source: source, p_version: version, p_reason: 'Ajuste de carregamento fictício',
+  });
+  const demo = new DemoStore(storage, true);
+  const id = 'demo-stop-0-0';
+  assert.throws(() => move(demo, 'demo-stop-2-2', started.id, started.version), /autorizada/);
+  online = false;
+  assert.throws(() => move(demo, id, first.id, first.version), /internet/);
+  online = true;
+  move(demo, id, first.id, first.version);
+  assert.throws(() => move(demo, id, first.id, first.version), /Rota alterada/);
+  const reloaded = new DemoStore(storage, true);
+  reloaded.refreshGuarulhos();
+  const second = reloaded.select('deliveries').find((item) => item.id === id)!;
+  const route = reloaded.select('routes').find((item) => item.id === second.route_id)!;
+  assert.equal(route.origin_route_id, first.id);
+  move(reloaded, id, String(route.id), Number(route.version));
+  const third = reloaded.select('deliveries').find((item) => item.id === id)!;
+  const thirdRoute = reloaded.select('routes').find((item) => item.id === third.route_id)!;
+  assert.ok(reloaded.select('delivery_departures').some((wave) => wave.id === thirdRoute.departure_id && wave.number === 3));
+  for (const field of ['id', 'order_number', 'invoice_number', 'postal_code']) assert.equal(third[field], second[field]);
+  assert.equal(reloaded.select('deliveries').filter((item) => item.id === id).length, 1);
+  assert.equal(reloaded.select('events').filter((item) => item.kind === 'departure_moved' && item.delivery_id === id).length, 2);
+  reloaded.choose(DEMO_MANAGER);
+  assert.throws(() => move(reloaded, 'demo-stop-2-0', started.id, started.version), /rotas planejadas/);
+  assert.throws(() => move(reloaded, 'demo-stop-2-2', started.id, started.version), /rotas planejadas/);
+  const remaining = reloaded.select('routes').find((item) => item.id === first.id)!;
+  const storedState = JSON.parse(values.get(pilotOperations)!);
+  storedState.delivery_departures[0].released_at = new Date().toISOString();
+  values.set(pilotOperations, JSON.stringify(storedState));
+  assert.throws(() => move(reloaded, 'demo-stop-0-1', first.id, Number(remaining.version)), /destino já foi liberada/);
+  storedState.delivery_departures[0].released_at = null;
+  values.set(pilotOperations, JSON.stringify(storedState));
+  move(reloaded, 'demo-stop-0-1', first.id, Number(remaining.version));
+  assert.throws(() => reloaded.rpc('release_delivery_departure', {}), /somente para consulta/);
 });
 
 test('cartografia verifica mensalmente, serializa abas e ativa somente pacotes íntegros', async (t) => {

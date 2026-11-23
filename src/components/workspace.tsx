@@ -31,7 +31,7 @@ import {
 import type { User as AuthUser } from '@supabase/supabase-js';
 import { allRows, configured, db, rpc } from '@/lib/supabase';
 import { demoStore, DEMO_MANAGER, saveGuarulhosDeliveries } from '@/lib/demo';
-import { isGuarulhosPilot, pilotGuide, pilotPage, pilotProfile } from '@/lib/guarulhos-pilot';
+import { isGuarulhosPilot, pilotGuide, pilotOperations, pilotPage, pilotProfile } from '@/lib/guarulhos-pilot';
 import { checkMap, readCartography } from '@/lib/guarulhos-offline';
 import type { Profile, Route, Delivery, DeliveryDeparture, DepartureOrder, Vehicle } from '@/lib/types';
 import { statusLabel, routeLabel } from '@/lib/types';
@@ -261,13 +261,20 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       } catch { /* Preserva a consulta preparada enquanto a origem estiver indisponível. */ }
     };
     const timer = window.setInterval(check, 60 * 60 * 1000);
+    const syncMoves = (event: StorageEvent) => {
+      if (event.key !== pilotOperations || !navigator.onLine || demoStore().session()?.user.id !== authUser.id) return;
+      demoStore().refreshGuarulhos();
+      void refresh();
+    };
     window.addEventListener('focus', check);
     window.addEventListener('online', reconnect);
+    window.addEventListener('storage', syncMoves);
     void reconnect();
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('focus', check);
       window.removeEventListener('online', reconnect);
+      window.removeEventListener('storage', syncMoves);
     };
   }, [authUser, refresh]);
   const selected = routes.find((r) => r.id === routeId);

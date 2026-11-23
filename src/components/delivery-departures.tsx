@@ -10,7 +10,7 @@ import {
 import { displayCep, displayPlannedDate } from '@/lib/delivery-display';
 import { eventLabel, statusLabel, type Delivery, type DeliveryDeparture, type DepartureOrder, type DepartureRequest, type Event, type Profile, type Route, type Status } from '@/lib/types';
 import DeliveryInformation from './delivery-information';
-import { isGuarulhosPilot } from '@/lib/guarulhos-pilot';
+import { guarulhosOnline, isGuarulhosPilot, offlineDepartureMessage } from '@/lib/guarulhos-pilot';
 import { DeliveryStatus, Empty, Field, Modal } from './ui';
 
 type Operation =
@@ -76,6 +76,32 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
 }) {
   const manager = profile.role === 'manager';
   const readOnlyPilot = isGuarulhosPilot();
+  const [pilotConnected, setPilotConnected] = useState(false);
+  useEffect(() => {
+    if (!readOnlyPilot) return;
+    let revision = 0;
+    const verify = async () => {
+      const current = ++revision;
+      const online = await guarulhosOnline();
+      if (current === revision) setPilotConnected(online);
+    };
+    const disconnect = () => {
+      revision++;
+      setPilotConnected(false);
+    };
+    void verify();
+    const timer = window.setInterval(verify, 20_000);
+    window.addEventListener('online', verify);
+    window.addEventListener('offline', disconnect);
+    window.addEventListener('focus', verify);
+    return () => {
+      revision++;
+      window.clearInterval(timer);
+      window.removeEventListener('online', verify);
+      window.removeEventListener('offline', disconnect);
+      window.removeEventListener('focus', verify);
+    };
+  }, [readOnlyPilot]);
   const [departures, setDepartures] = useState<DeliveryDeparture[]>([]);
   const [requests, setRequests] = useState<DepartureRequest[]>([]);
   const [available, setAvailable] = useState<boolean | null>(null);
@@ -201,6 +227,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
     }
   }
   function moveBlocked({ delivery, route }: DepartureEntry, number: number) {
+    if (readOnlyPilot && !pilotConnected) return offlineDepartureMessage;
     if (!available) return 'Não foi possível consultar as saídas.';
     if (delivery.status !== 'pending') return 'Somente entregas pendentes podem mudar de saída.';
     if (route.state !== 'planned') return 'A rota já foi iniciada ou encerrada.';
@@ -236,6 +263,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
     try {
       if (operation.kind === 'move') {
         if (!selected) throw new Error('Entrega indisponível. Atualize a lista.');
+        if (readOnlyPilot && !pilotConnected) throw new Error(offlineDepartureMessage);
         await rpc('move_delivery_to_next_departure', {
           p_delivery: selected.id, p_source: operation.routeId, p_version: operation.version, p_reason: reason,
         });
@@ -260,7 +288,8 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
       setBusy(false);
     }
   }
-  const canMove = !readOnlyPilot && selected && selectedRoute && !moveBlocked({ delivery: selected, route: selectedRoute }, selectedNumber);
+  const detailMoveBlocked = selected && selectedRoute
+    ? moveBlocked({ delivery: selected, route: selectedRoute }, selectedNumber) : '';
   const title = operation?.kind === 'move'
     ? 'Próxima saída'
     : operation?.kind === 'review' ? operation.approve ? 'Aprovar solicitação' : 'Rejeitar solicitação'
@@ -368,7 +397,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
               const after = index >= 0 ? movable[index + 1] : undefined;
               const canDrag = !!editing && index >= 0 && !busy;
               const requested = requestedIds.has(delivery.id);
-              const blocked = editing || readOnlyPilot ? '' : moveBlocked(entry, group.number);
+              const blocked = editing ? '' : moveBlocked(entry, group.number);
               const showDetails = () => { setSelectedId(delivery.id); setError(''); };
               return <article key={delivery.id} className={`driver-route-card departure-card${canDrag ? ' movable' : ''}`}
                 data-delivery-id={delivery.id} draggable={canDrag}
@@ -403,9 +432,9 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
                   </>}
                 </div> : <div className="departure-card-actions">
                   <button type="button" className="btn secondary small" onClick={showDetails}>Ver entrega</button>
-                  {!readOnlyPilot && <button type="button" className="btn secondary small" disabled={!!blocked}
+                  <button type="button" className="btn secondary small" disabled={!!blocked}
                     aria-describedby={blocked ? `move-blocked-${delivery.id}` : undefined}
-                    onClick={() => askForNext(entry, group.number)}>Próxima saída</button>}
+                    onClick={() => askForNext(entry, group.number)}>Próxima saída</button>
                 </div>}
                 {blocked && <small className="muted" id={`move-blocked-${delivery.id}`}>{blocked}</small>}
               </article>;
@@ -438,9 +467,10 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
                 required={operation.kind === 'move' || !operation.approve} />
             </Field>}
           {error && <p className="notice error" role="alert">{error}</p>}
+          {readOnlyPilot && operation.kind === 'move' && !pilotConnected && <p className="notice warning">{offlineDepartureMessage}</p>}
           <div className="actions">
             <button type="button" className="btn secondary" onClick={closeDialog} disabled={busy}>Voltar</button>
-            <button className="btn primary" disabled={busy}>{busy ? 'Salvando…' : operation.kind === 'move' ? 'Confirmar mudança de saída' : 'Confirmar'}</button>
+            <button className="btn primary" disabled={busy || (readOnlyPilot && operation.kind === 'move' && !pilotConnected)}>{busy ? 'Salvando…' : operation.kind === 'move' ? 'Confirmar mudança de saída' : 'Confirmar'}</button>
           </div>
         </form> : selected && selectedRoute && <>
           <h3>{selected.customer}</h3>
@@ -453,9 +483,6 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
             <div><dt>Data prevista</dt><dd>{displayPlannedDate(selected.scheduled_date || selectedRoute.planned_date)}</dd></div>
             <div><dt>Observações</dt><dd>{selected.notes || 'Sem observações'}</dd></div>
           </dl>
-          {selected.status === 'pending' && selectedRoute.state === 'planned' && selectedRoute.released && (
-            <p className="muted">Mudanças de saída estão disponíveis antes da liberação da rota.</p>
-          )}
           <DeliveryHistory key={selected.id} id={selected.id} people={people} />
           {!!selectedHistory.length && <details className="departure-history" open={selectedHistory.some((request) => request.status === 'pending')}>
             <summary>Histórico de mudanças de saída</summary>
@@ -465,7 +492,10 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
             </li>)}</ul>
           </details>}
           <div className="actions">
-            {canMove && <button className="btn secondary" onClick={() => askForNext({ delivery: selected, route: selectedRoute }, selectedNumber)}>Próxima saída</button>}
+            {(!detailMoveBlocked || readOnlyPilot) && <button className="btn secondary" disabled={!!detailMoveBlocked}
+              aria-describedby={detailMoveBlocked ? 'departure-detail-move-blocked' : undefined}
+              onClick={() => askForNext({ delivery: selected, route: selectedRoute }, selectedNumber)}>Próxima saída</button>}
+            {readOnlyPilot && detailMoveBlocked && <small className="muted" id="departure-detail-move-blocked">{detailMoveBlocked}</small>}
           </div>
         </>}
       </Modal>}
