@@ -9,6 +9,15 @@ export type DepartureFinancialSummary = {
   redirected_count: number;
 };
 
+export function confirmedSummaries(value: unknown): DepartureFinancialSummary[] | null {
+  if (!Array.isArray(value) || !value.length) return null;
+  const valid = value.every(row => row && Number.isInteger(row.number) && row.number >= 1
+    && typeof row.invoice_cents === 'string' && /^\d+$/.test(row.invoice_cents)
+    && (row.limit_cents === null || (typeof row.limit_cents === 'string' && /^\d+$/.test(row.limit_cents)))
+    && Number.isSafeInteger(row.delivery_count) && row.delivery_count >= 0
+    && Number.isSafeInteger(row.redirected_count) && row.redirected_count >= 0);
+  return valid ? value : null;
+}
 type InvoiceDelivery = Pick<Delivery, 'id' | 'invoice_amount' | 'nfe_key'>;
 
 export function invoiceCents(deliveries: InvoiceDelivery[]) {

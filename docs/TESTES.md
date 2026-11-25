@@ -2,7 +2,7 @@
 
 ## Suíte da revisão de segurança
 
-O workflow em `.github/workflows/checks.yml` executa `npm run typecheck`, `npm test`, `npm run build` e `npm audit`. A suíte executa as migrations em PGlite, inclusive as permissões padrão que o Supabase pode conceder. Também verifica a cota por gestor, a privacidade do bucket, a API com Supabase simulado, a CSP da demonstração e arquivos inválidos. Os testes das rotas do motorista cobrem numeração, isolamento, valores importados, recomendações por proximidade e transferências manuais sob controle de versão. A suíte de distribuição cobre coberturas ambíguas, endereço conferido, reimportação, auditoria, aprovação e proteção contra gravação parcial. O [roteiro de segurança](SEGURANCA.md) detalha os testes hospedados antes de utilizar dados reais.
+O workflow em `.github/workflows/checks.yml` executa `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` e `npm audit`. A suíte executa as migrations em PGlite, inclusive as permissões padrão que o Supabase pode conceder. Também verifica a cota por gestor, a privacidade do bucket, a API com Supabase simulado, a CSP da demonstração e arquivos inválidos. Os testes das rotas do motorista cobrem numeração, isolamento, valores importados, recomendações por proximidade e transferências manuais sob controle de versão. A suíte de distribuição cobre coberturas ambíguas, endereço conferido, reimportação, auditoria, aprovação e proteção contra gravação parcial. O [roteiro de segurança](SEGURANCA.md) detalha os testes hospedados antes de utilizar dados reais.
 
 ## Executado nesta entrega
 
@@ -31,7 +31,7 @@ O workflow em `.github/workflows/checks.yml` executa `npm run typecheck`, `npm t
 
 ## Teste opcional do Supabase hospedado
 
-Após aplicar migrations e preencher `.env.local` em um projeto **exclusivo de homologação**:
+A integração hospedada exige projeto descartável identificado e `.env.hml`. Configure `HML_SUPABASE_URL`, `HML_SUPABASE_PROJECT_REF`, `HML_SUPABASE_ANON_KEY`, `HML_SUPABASE_SERVICE_ROLE_KEY` e `HML_DISPOSABLE=true`. Use credenciais exclusivas desse projeto.
 
 ```bash
 ALLOW_INTEGRATION_TESTS=true npm run test:live
@@ -69,3 +69,6 @@ Use pelo menos Chrome e Safari, telas de 360, 390, 768 e 1440 px. Em dispositivo
 20. Alterar senha e sair da conta devem funcionar. Outro usuário no mesmo dispositivo não pode receber os dados da sessão anterior.
 
 Somente depois dessa homologação, revisar fornecedor de mapas, backups, políticas de privacidade/retensão e autorização de publicação.
+
+O Playwright abre o build local em Chromium a 1440 e 390 px. Execute npm run build e npm run test:visual após instalar o Chromium do Playwright. CHROME_PATH permite indicar um Chrome local. CI cobre pushes na main e na homologação e executa a auditoria npm com limiar high.
+Para a limpeza privada em homologa��o descart�vel, disponibilize psql, HML_DB_PASSWORD e HML_DB_CA_FILE (CA do projeto). O script verifica a conex�o TLS antes de criar contas.

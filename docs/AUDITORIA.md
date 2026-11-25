@@ -1,0 +1,30 @@
+# Auditoria operacional · 25/11/2026
+
+**Ambiente.** O responsável identificou o Supabase do Rotas como uegdwuinivypxxhszodxx e informou instalação manual de 001–012. O workspace continha apenas o exemplo de configuração. Não foram verificadas diretamente as definições, permissões nem o bucket desse projeto. O Preview identifica um build de aplicação e não certifica o banco associado a ele.
+
+**Catálogo a conferir com acesso de leitura.** Registrar projeto, data e versão do PostgreSQL. A coleta preparada em [audit-supabase-readonly.sql](../scripts/audit-supabase-readonly.sql) usa transação somente leitura; não foi executada remotamente. Exportar apenas metadados: relações, restrições e triggers de public/private, políticas e flags de RLS, privilégios efetivos de anon/authenticated/service_role (incluindo PUBLIC, uso do esquema e privilégios padrão), proprietários, SECURITY DEFINER e search_path. Comparar pg_get_functiondef e assinaturas das oito RPCs listadas abaixo com as migrations em sequência, além das funções privadas que elas chamam. Conferir as definições dos triggers e o CHECK da 011 (motivo vazio aceito, máximo de mil caracteres). Conferir delivery-documents como privado e suas políticas em storage.objects. Para funções com alteração de esquema, comparar pelo nome qualificado e argumentos. Não confiar apenas no número registrado no CLI.
+
+**Caminhos revisados no repositório.** get_departure_financial_summaries recebe motorista e data; exige gestor ou o próprio motorista ativo. set_driver_cargo_limit e configure_route serializam a alteração sob a trava transacional da operação. move_delivery_to_next_departure também valida autoria, estado, versão e entrega pendente. import_deliveries e import_delivery_file passam pelo importador privado; approve_distribution usa o mesmo cálculo. guard_departure_capacity valida inserções e mudança de rota; guard_route_financial_assignment verifica reatribuição de motorista/data. A simulação do navegador não valida Auth, Storage ou RLS hospedados.
+
+**Política fiscal.** Cada escopo soma uma vez o maior valor informado para a mesma chave de 44 dígitos, após remover espaços externos. É uma verificação de formato. Sem chave nesse formato, cada entrega com valor conta separadamente. No consolidado, o escopo são todas as entregas filtradas; na saída operacional, é motorista, data e número da saída. Uma NF dividida em duas saídas participa da exposição individual em ambas, mas uma única vez do consolidado. Somar cards pode produzir valor superior ao total. Uma movimentação mantém o ID da entrega. Uma redução do limite alerta sem redistribuição retroativa.
+
+**Divergências e riscos.**
+- Na 012 do repositório, o importador exige estado planned; a escolha da primeira saída retorna a origem se couber ou se o limite estiver ausente. Falta a verificação de released nessa primeira escolha. As saídas posteriores verificam liberação e início. Proposta para nova migration após conferência do catálogo: pular a primeira saída liberada, inclusive sem limite, e testar importação e distribuição nessa condição. Não editar migrations já aplicadas.
+- O trigger em deliveries cobre INSERT e UPDATE OF route_id. Uma atualização privilegiada exclusivamente de invoice_amount/nfe_key não recalcula capacidade. As RPCs de entrada usam trava consultiva; escritores administrativos diretos não têm essa garantia automaticamente. Restringir escritores e, antes de autorizar edição fiscal direta, definir validação transacional para ela.
+- O catálogo remoto pode divergir das migrations locais 009/010. A conexão hospedada, os privilégios administrativos e os backups ainda exigem verificação do responsável.
+- A homologação hospedada cria objetos relacionados, inclusive a configuração em private.driver_cargo_limits, que referencia perfis e não é removida por definir limite nulo. O script remove o limite por psql com TLS verificado, restringindo a remoção ao motorista criado e ao gestor do ensaio. A limpeza de dependências via API também precisa ser homologada. Executar apenas em projeto descartável, guardar o prefixo dos testes e restaurar a base isolada após o ensaio. Nunca ampliar grants do esquema privado para facilitar limpeza.
+
+## Checklist antes de dados reais
+
+- [ ] Registrar ref, organização, região, responsáveis e finalidade de cada ambiente; comparar a URL usada pelo build com o cadastro autorizado.
+- [ ] Inventariar tabelas, políticas, privilégios e objetos de Storage. Testar RLS com gestor, dois motoristas e conta desativada em homologação separada.
+- [ ] Exigir MFA para administradores, mínimo privilégio e revisão periódica dos acessos. Cadastrar motorista pelo fluxo do gestor; desativar desligados e validar revogação de acesso.
+- [ ] Guardar segredos por ambiente em cofre, restringir acesso e registrar rotação. Investigar exposição e revogar chaves afetadas.
+- [ ] Definir frequência, retenção, RPO e RTO com o responsável. Verificar a cobertura real do backup de banco e copiar separadamente os arquivos do Storage. Registrar a última cópia recuperável.
+- [ ] Restaurar uma cópia em ambiente isolado; validar Auth, políticas, documentos, totais de NFs e sequência. Cronometrar a recuperação e registrar evidências.
+- [ ] Registrar prazos aprovados para dados pessoais, fiscais, documentos, logs e backups. Designar responsável pela exclusão e comprovação.
+- [ ] Em incidente, suspender gravações afetadas, preservar evidências, identificar a última cópia íntegra e reconciliar movimentações antes de reabrir. Mudanças de infraestrutura ou de acesso dependem de autorização.
+
+## Evidências desta revisão
+
+No build local, TypeScript, ESLint, 96 testes automatizados e quatro cenários Playwright passaram. O Chromium testou 1440 e 390 px, troca de perfil, filtros, totais, seleção de saída e recarga sem internet com as mesmas paradas. A auditoria npm inicialmente sinalizou GHSA-jrc7-96c5-q579 no MapLibre. Após a atualização para 6.19.0 e o empacotamento do worker do mesmo build no cache offline, npm audit retornou zero vulnerabilidades conhecidas. Os testes hospedados e a coleta de catálogo ficaram preparados, sem execução no projeto real.

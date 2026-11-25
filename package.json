@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "tsx --test tests/*.test.ts",
-    "test:live": "node --env-file=.env.local --import tsx scripts/verify-supabase.ts"
+    "test:visual": "playwright test",
+    "test:live": "node --env-file=.env.hml --import tsx scripts/verify-supabase.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.95.0",
@@ -20,7 +21,7 @@
     "fast-xml-parser": "^5.3.6",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.577.0",
-    "maplibre-gl": "^5.24.1",
+    "maplibre-gl": "^6.19.0",
     "next": "^16.1.6",
     "papaparse": "^5.5.3",
     "pmtiles": "^4.5.0",
@@ -30,6 +31,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.15",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.1.18",
     "@types/leaflet": "^1.9.21",
     "@types/node": "^24.10.0",

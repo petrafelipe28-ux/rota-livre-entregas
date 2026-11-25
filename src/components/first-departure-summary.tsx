@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Package, Receipt, Route as RouteIcon } from 'lucide-react';
 import { displayPlannedDate } from '@/lib/delivery-display';
 import { displayCents } from '@/lib/driver-operation';
-import { invoiceCents, type DepartureFinancialSummary } from '@/lib/first-departure-summary';
+import { confirmedSummaries, invoiceCents, type DepartureFinancialSummary } from '@/lib/first-departure-summary';
 import { rpc } from '@/lib/supabase';
 import type { Delivery, DeliveryDeparture, Profile, Route } from '@/lib/types';
 
@@ -18,8 +18,9 @@ export default function DriverDepartureSummary({ routes, deliveries, departures,
   selectedDate, selectedNumber, knownLimit }: Props) {
   const scoped = useMemo(() => routes.filter(r => (!driverId || r.driver_id === driverId) &&
     (!selectedDate || r.planned_date === selectedDate)), [routes, driverId, selectedDate]);
-  const [loaded, setLoaded] = useState<{ routes: Route[]; limit?: number | null; summaries: Record<string, DepartureFinancialSummary[]> }>();
-  const remote = loaded && loaded.routes === scoped && loaded.limit === knownLimit ? loaded.summaries : {};
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState<{ routes: Route[]; limit?: number | null; attempt: number; summaries: Record<string, DepartureFinancialSummary[] | null> }>();
+  const remote = loaded && loaded.routes === scoped && loaded.limit === knownLimit && loaded.attempt === attempt ? loaded.summaries : {};
   useEffect(() => {
     let active = true;
 
@@ -28,11 +29,11 @@ export default function DriverDepartureSummary({ routes, deliveries, departures,
       const [id, date] = JSON.parse(key);
       try {
         const result = await rpc('get_departure_financial_summaries', { p_driver: id, p_date: date });
-        return [key, result] as const;
-      } catch { return [key, []] as const; }
-    })).then(entries => { if (active) setLoaded({ routes: scoped, limit: knownLimit, summaries: Object.fromEntries(entries) }); });
+        return [key, confirmedSummaries(result)] as const;
+      } catch { return [key, null] as const; }
+    })).then(entries => { if (active) setLoaded({ routes: scoped, limit: knownLimit, attempt, summaries: Object.fromEntries(entries) }); });
     return () => { active = false; };
-  }, [scoped, knownLimit]);
+  }, [scoped, knownLimit, attempt]);
 
   const numbers = new Map(departures.map(w => [w.id, w.number]));
   const routeNumbers = new Map(scoped.map(r => [r.id, r.departure_id ? numbers.get(r.departure_id) : 1]));
@@ -47,6 +48,10 @@ export default function DriverDepartureSummary({ routes, deliveries, departures,
   const period = selectedDate ? displayPlannedDate(selectedDate) : dates.length
     ? [...new Set([dates[0], dates[dates.length - 1]])].map(d => displayPlannedDate(d)).join(' – ') : 'Todas as datas';
   const individual = driverId ? remote[JSON.stringify([driverId, selectedDate || dates[0]])] : undefined;
+  const unavailable = scoped.some(r => {
+    const key = JSON.stringify([r.driver_id, r.planned_date]);
+    return key in remote && !remote[key]?.some(s => s.number === routeNumbers.get(r.id));
+  });
   const alerts = new Set<string>();
   if (!driverId) for (const r of scoped) {
     const n = routeNumbers.get(r.id);
@@ -58,6 +63,8 @@ export default function DriverDepartureSummary({ routes, deliveries, departures,
   const ordered = [...groups.keys()].sort((a, b) => a - b);
   const cards = [0, ...ordered.filter(n => n <= 2), ...(!driverId ? ['count' as const] : []), ...ordered.filter(n => n > 2)];
   return <section aria-label="Indicadores financeiros">
+    {unavailable && <div className="notice warning" role="alert">Resumo financeiro indisponível. Os valores das NFs exibidos são locais e aguardam confirmação.
+      <button className="text-btn" onClick={() => setAttempt(n => n + 1)}>Tentar novamente</button></div>}
     <div className="dashboard-stats financial-stats">
       {cards.map(n => {
         if (n === 'count') return <article key={n} className="panel dashboard-stat">
@@ -66,7 +73,7 @@ export default function DriverDepartureSummary({ routes, deliveries, departures,
         </article>;
         const items = n ? groups.get(n)! : rows;
         const value = invoiceCents(items);
-        const cap = knownLimit ?? individual?.find(s => s.number === n)?.limit_cents;
+        const cap = individual?.find(s => s.number === n)?.limit_cents;
         const limit = cap == null ? null : BigInt(cap);
         const state = limit === null ? 'Limite não configurado' : value > limit ? 'Ultrapassado' : value === limit ? 'Atingido' : 'Dentro do limite';
         const scopeKeys = new Set(scoped.filter(r => routeNumbers.get(r.id) === n).map(r => JSON.stringify([r.driver_id, r.planned_date])));
@@ -81,12 +88,12 @@ export default function DriverDepartureSummary({ routes, deliveries, departures,
           <small>{items.length} {items.length === 1 ? 'entrega' : 'entregas'}</small>
           {!n && <small>{period}</small>}
           {!!n && !driverId && <div className="overview-limit">
-            <small>Saldo disponível: {hasLimit ? 'por motorista' : '—'}</small>
+            <small>Saldo disponível: {capsKnown && hasLimit ? 'por motorista' : '—'}</small>
             <small>{!capsKnown ? 'Limite indisponível' : hasLimit ? 'Limite individual por motorista' : 'Limite não configurado'}</small>
           </div>}
           {!!n && driverId && <><small>Limite financeiro · {limit === null ? '—' : displayCents(limit)}</small>
             <small>Saldo disponível · {limit === null ? '—' : displayCents(limit > value ? limit-value : 0n)}</small>
-            <small>{cap == null && knownLimit === undefined && !individual?.length ? 'Limite indisponível' : state}</small>
+            <small>{cap === undefined ? 'Limite indisponível' : state}</small>
             {limit !== null && value >= limit && <small role="status">Limite financeiro {state.toLowerCase()}.</small>}</>}
         </article>;
       })}

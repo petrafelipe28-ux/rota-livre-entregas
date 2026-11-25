@@ -6,11 +6,11 @@ Cada cartão mostra o número permanente da rota de origem, atribuído à rota o
 
 Antes de usar **Organizar entregas**, limpe a busca e os filtros de data e status. A edição carrega a saída inteira, mesmo quando o painel exibe apenas os primeiros 24 cartões. Arraste os cartões ou use **Subir** e **Descer**, depois salve ou cancele. As posições das rotas retidas, iniciadas ou com entregas já tratadas ficam fixas. O banco confere todos os pedidos e as versões das rotas antes de gravar a ordem, e a sequência individual de cada rota passa a refletir a ordem da saída.
 
-O botão **Próxima saída** move uma entrega pendente de uma rota planejada, inclusive após a liberação e antes do início. O motorista pode mover suas próprias entregas elegíveis e o gestor pode mover as de qualquer motorista em **Saídas e solicitações**. Informe o motivo e confirme para transferir a entrega imediatamente para a saída seguinte. O sistema cria a saída se necessário, preserva o registro da entrega e salva o responsável pela mudança, a data e hora, o motivo e as duas saídas no histórico.
+O botão **Próxima saída** move uma entrega pendente de uma rota planejada, inclusive após a liberação e antes do início. O motorista pode mover suas próprias entregas elegíveis e o gestor pode mover as de qualquer motorista em **Saída dos motoristas**. Preencha o motivo se desejar e confirme para transferir a entrega imediatamente para a saída seguinte. O sistema cria a saída se necessário, preserva o registro da entrega e salva o responsável pela mudança, a data e hora, o motivo e as duas saídas no histórico.
 
 **Liberar saída** libera todas as rotas daquela etapa para o motorista. O gestor continua responsável pela liberação e pela revisão de solicitações antigas ainda pendentes. Entregas concluídas e rotas iniciadas ou encerradas ficam fora do remanejamento. A saída de destino precisa aguardar liberação. A tela do motorista consulta novamente a operação a cada 30 segundos enquanto estiver visível e quando a janela recebe foco.
 
-As planilhas aprovadas passam a gerar cartões de leitura para os motoristas atribuídos, inclusive enquanto a rota aguarda liberação. Entregas de uma importação manual em rota retida ficam visíveis ao motorista após a liberação ou quando são remanejadas para uma saída futura. Novas importações continuam entrando na saída inicial.
+As planilhas aprovadas passam a gerar cartões de leitura para os motoristas atribuídos, inclusive enquanto a rota aguarda liberação. Entregas de uma importação manual em rota retida ficam visíveis ao motorista após a liberação ou quando são remanejadas para uma saída futura. A 012 calcula o valor projetado antes da inclusão e procura a saída elegível com saldo.
 
 ## Painel do gestor
 
@@ -18,7 +18,7 @@ Em **Rotas dos motoristas**, cada motorista ativo tem um cartão. **Ver entregas
 
 Os indicadores usam as entregas da data e da saída selecionadas. Cada chave NF-e com valor consistente entra uma vez. Número e série sem identificação do emitente ficam pendentes de conferência. O total dos pedidos considera apenas vínculos únicos entre pedido e NF com valores diferentes. O cálculo usa centavos e pedidos desdobrados entram uma vez. Leia os dois totais separadamente porque podem representar a mesma mercadoria.
 
-O limite individual pode ser configurado pelo gestor no painel. Um limite em branco aparece como **A definir**. O valor cadastrado é informativo até a definição do critério de aplicação. A consulta distingue a origem de uma sequência salva e a ordenação manual segue disponível.
+O limite individual pode ser configurado pelo gestor no painel. Um limite em branco aparece como **A definir**. A migration 012 aplica esse valor separadamente a cada saída. A consulta distingue a origem de uma sequência salva e a ordenação manual segue disponível.
 
 ## Correspondência do SQL
 
@@ -26,7 +26,7 @@ A migration 007 versionada conserva o conteúdo da revisão entregue para aplica
 
 ## Homologação no Preview
 
-1. Use a branch `hml-008-009`. Para testar os papéis reais, use um Supabase isolado de homologação. Numa base em que ainda estiverem pendentes, as migrations devem seguir a ordem [008](../supabase/migrations/202611180008_departure_sequences.sql) e [009](../supabase/migrations/202611180009_driver_operation.sql) após a 007. Configure as variáveis desse banco em **Preview** na Vercel.
+1. Use a branch `hml-mapa-offline-guarulhos`. Para testar os papéis reais, use um Supabase isolado de homologação. Numa base em que ainda estiverem pendentes, as migrations devem seguir a ordem [008](../supabase/migrations/202611180008_departure_sequences.sql) e [009](../supabase/migrations/202611180009_driver_operation.sql) após a 007. Configure as variáveis desse banco em **Preview** na Vercel.
 2. Após autorização para publicar, use a conta conectada à equipe `petra-rotas-logistica` e selecione o projeto **existente** `rota-livre-entregas-xczc`. Pelo CLI autenticado, confirme o projeto e o ambiente na saída dos comandos. [Vínculo com o projeto](https://vercel.com/docs/cli/link) · [Deploy por ambiente](https://vercel.com/docs/cli/deploy)
 
    ```sh

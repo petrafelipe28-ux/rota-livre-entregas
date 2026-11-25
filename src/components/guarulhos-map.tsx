@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import maplibregl, { type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
+import { mapWorkerUrl } from '@/lib/guarulhos-worker';
+import * as maplibregl from 'maplibre-gl';
+import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { PMTiles, Protocol } from 'pmtiles';
 import { LocateFixed, MapPin } from 'lucide-react';
 import type { DeliveryMapProps } from './delivery-map';
@@ -12,6 +14,7 @@ import { pilotSnapshot } from '@/lib/guarulhos-pilot';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 const protocol = new Protocol();
+maplibregl.setWorkerUrl(mapWorkerUrl);
 maplibregl.addProtocol('pmtiles', protocol.tile);
 const bounds: maplibregl.LngLatBoundsLike = [[-46.610, -23.525], [-46.310, -23.290]];
 const center: maplibregl.LngLatLike = [-46.510, -23.454];

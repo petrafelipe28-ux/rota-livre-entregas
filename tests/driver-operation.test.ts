@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildDepartureGroups } from '../src/lib/delivery-departures';
+import { confirmedSummaries, invoiceCents } from '../src/lib/first-departure-summary';
 import { displayCep } from '../src/lib/delivery-display';
 import { completeDriverOperation, displayCents, driverFinancialTotals, moneyCents, operationDrivers } from '../src/lib/driver-operation';
 import { DEMO_MANAGER, DemoStore, seedDemo } from '../src/lib/demo';
@@ -119,4 +120,21 @@ test('pedidos de uma rota retida e só visíveis ao gestor não deslocam a sequ�
     [{ planned_date: first.planned_date, departure_id: null, source: 'manual', delivery_ids: saved }], new Set(saved));
   assert.deepEqual(groups[0].entries.map(({ delivery }) => delivery.id), [...saved, retained.id]);
   assert.equal(groups[0].sequenceSource, 'manual');
+});
+
+test('resposta financeira indisponível é distinta de limite nulo ou zero', () => {
+  const summary = {number:1,invoice_cents:'100',limit_cents:null,delivery_count:1,redirected_count:0};
+  assert.equal(confirmedSummaries([]),null);
+  assert.equal(confirmedSummaries([{...summary,limit_cents:undefined}]),null);
+  assert.equal(confirmedSummaries([{...summary,invoice_cents:'indisponível'}]),null);
+  assert.deepEqual(confirmedSummaries([summary]),[summary]);
+  assert.equal(confirmedSummaries([{...summary,limit_cents:'0'}])?.[0].limit_cents,'0');
+});
+
+test('NF em duas rotas conta uma vez no consolidado e uma vez em cada escopo individual', () => {
+  const first = row('A',1,75,null,{id:'a',route_id:'origem-a'});
+  const second = row('B',1,80,null,{id:'b',route_id:'origem-b'});
+  assert.equal(invoiceCents([first,second]),8000n);
+  assert.equal(invoiceCents([first]),7500n);
+  assert.equal(invoiceCents([second]),8000n);
 });

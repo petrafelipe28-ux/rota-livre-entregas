@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 async function main() {
@@ -6,11 +7,27 @@ async function main() {
     throw new Error(
       'Use ALLOW_INTEGRATION_TESTS=true somente em um projeto de homologação.',
     );
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
-    key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-    secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = process.env.HML_SUPABASE_URL,
+    key = process.env.HML_SUPABASE_ANON_KEY,
+    secret = process.env.HML_SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key || !secret)
-    throw new Error('Configure as três variáveis do Supabase em .env.local.');
+    throw new Error('Configure as três variáveis do Supabase em .env.hml.');
+  const ref = process.env.HML_SUPABASE_PROJECT_REF;
+  if (!ref || !/^[a-z0-9]+$/.test(ref) || ref === 'uegdwuinivypxxhszodxx' ||
+      new URL(url).origin !== 'https://' + ref + '.supabase.co' ||
+      process.env.HML_DISPOSABLE !== 'true') {
+    throw new Error('Identifique um projeto descartável separado em HML_SUPABASE_PROJECT_REF e HML_DISPOSABLE.');
+  }
+  // A chave service_role não deve expor o schema private via PostgREST.
+  const passwordHml = process.env.HML_DB_PASSWORD;
+  if (!passwordHml || spawnSync('psql', ['--version']).status !== 0)
+    throw new Error('A limpeza da base descartável requer psql e HML_DB_PASSWORD.');
+  const dbEnv = { NODE_ENV: process.env.NODE_ENV, PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, PGHOST: 'db.' + ref + '.supabase.co',
+    PGPORT: '5432', PGDATABASE: 'postgres', PGUSER: 'postgres', PGSSLMODE: 'verify-full',
+    PGSSLROOTCERT: process.env.HML_DB_CA_FILE, PGPASSWORD: passwordHml, PGCONNECT_TIMEOUT: '10' };
+  const queryHml = (sql: string, vars: string[] = []) => spawnSync('psql',
+    ['-X', '-w', '-v', 'ON_ERROR_STOP=1', ...vars], {env: dbEnv, input: sql, encoding: 'utf8'}).status;
+  if (queryHml('select 1;') !== 0) throw new Error('Conexão TLS da limpeza indisponível no projeto descartável.');
   const options = {
     auth: {
       persistSession: false,
@@ -214,6 +231,48 @@ async function main() {
     console.log(
       'OK: duplicidade, atualização de status, posição concluída e histórico.',
     );
+    const finance = async (client: SupabaseClient, id: string) =>
+      rpc(client, 'get_departure_financial_summaries', { p_driver: id, p_date: date }) as Promise<
+        {number: number; invoice_cents: string; limit_cents: string | null; delivery_count: number}[]>;
+    const cap = (version: number, cents: number) => rpc(mgr,'set_driver_cargo_limit',
+      { p_driver: b.id, p_version: version, p_limit_cents: cents });
+    // Rotas de origem independentes evitam que a versão da mesma rota mascare a disputa pelo saldo.
+    const origins: string[] = [];
+    for (const suffix of ['X','Y']) {
+      const id = await rpc(mgr,'create_route',{p_name: prefix + suffix, p_region:'TESTE', p_date: date, p_driver:b.id,p_vehicle:null});
+      routes.push(id);
+      origins.push(id);
+    }
+    const add = (routeId: string, version: number, suffix: string, amount: number, key = '') =>
+      rpc(mgr,'import_deliveries',{p_route:routeId,p_version:version,p_rows:[{
+        ...input[0],order_number:prefix+suffix,delivery_reference:prefix+suffix,invoice_amount:amount,nfe_key:key,
+      }]});
+    await cap(0,10000);
+    const key = '1'.repeat(44);
+    await add(origins[0],1,'1',100,key);
+    await add(origins[0],2,'2',100,key);
+    await Promise.all([add(origins[0],3,'3',60),add(origins[1],1,'4',60)]);
+    let totals = await finance(other,b.id);
+    assert.deepEqual(totals.map(r=>r.invoice_cents),['10000','6000','6000']);
+    assert.deepEqual(await finance(mgr,b.id),totals);
+    assert.equal((await driver.rpc('get_departure_financial_summaries',{p_driver:b.id,p_date:date})).error?.code,'42501');
+    const wave = await mgr.from('delivery_departures').select('id,version').eq('driver_id',b.id).eq('number',2).single().throwOnError();
+    const waveRoute = await mgr.from('routes').select('id,version').eq('departure_id',wave.data!.id).single().throwOnError();
+    const stop = await mgr.from('deliveries').select('id').eq('route_id',waveRoute.data!.id).single().throwOnError();
+    const move = () => rpc(other,'move_delivery_to_next_departure',{p_delivery:stop.data!.id,p_source:waveRoute.data!.id,p_version:waveRoute.data!.version,p_reason:''});
+    await assert.rejects(move(), (err: {message:string}) => /saldo/i.test(err.message));
+    await cap(1,12000);
+    await move();
+    const refill = await mgr.from('routes').select('version').eq('id',origins[1]).single().throwOnError();
+    await add(origins[1],refill.data!.version,'refill',30);
+    const fresh = await mgr.from('delivery_departures').select('version').eq('id',wave.data!.id).single().throwOnError();
+    await rpc(mgr,'release_delivery_departure',{p_departure:wave.data!.id,p_version:fresh.data!.version});
+    const source = await mgr.from('routes').select('version').eq('id',origins[0]).single().throwOnError();
+    await add(origins[0],source.data!.version,'5',30);
+    await cap(2,5000);
+    totals = await finance(other,b.id);
+    assert.deepEqual(totals.map(r=>r.invoice_cents),['10000','3000','12000','3000']);
+    assert.ok(totals.every(r=>r.limit_cents==='5000'));
     await Promise.all([
       mgr.auth.signOut(),
       driver.auth.signOut(),
@@ -222,9 +281,16 @@ async function main() {
     ]);
   } finally {
     const errors: string[] = [];
+    if (users.length) {
+      const linked = await admin.from('routes').select('id').in('driver_id', users);
+      if (linked.error) errors.push('Busca das rotas temporárias falhou.');
+      else routes.push(...(linked.data ?? []).map(r=>r.id));
+      const requests = await admin.from('delivery_departure_requests').delete().in('driver_id',users);
+      if (requests.error) errors.push('Limpeza de movimentações falhou.');
+    }
     if (routes.length) {
-      for (const table of ['events', 'documents', 'deliveries', 'routes']) {
-        if (table === 'documents') continue;
+      for (const table of ['events', 'deliveries', 'routes']) {
+
         const result = await admin
           .from(table)
           .delete()
@@ -232,6 +298,14 @@ async function main() {
         if (result.error) errors.push(`Limpeza de ${table} falhou.`);
       }
     }
+    if (users.length) {
+      const waves = await admin.from('delivery_departures').delete().in('driver_id',users);
+      if (waves.error) errors.push('Limpeza de saídas falhou.');
+    }
+    if (users.length === 3 && queryHml(
+      "delete from private.driver_cargo_limits where driver_id=:'driver'::uuid and updated_by=:'manager'::uuid;",
+      ['-v', 'driver='+users[2], '-v', 'manager='+users[0]]) !== 0)
+      errors.push('Limpeza do limite temporário falhou.');
     for (const id of users) {
       const { error } = await admin.auth.admin.deleteUser(id);
       if (error) errors.push(`Limpeza do usuário temporário ${id} falhou.`);

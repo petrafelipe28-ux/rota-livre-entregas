@@ -1,4 +1,4 @@
-# Segurança e conexão do Rota Livre
+# Segurança e conexão do Rotas
 
 ## Decisões da revisão
 
@@ -20,9 +20,11 @@ Preencha **Referência da entrega** no CSV/XLSX ou no painel de referências do 
 
 Para registros sem referência, a prévia e o banco usam chave NF-e, pedido por cliente ou nota e série por cliente como critérios de duplicidade. Use referências em todos os registros de um desdobramento e em suas reimportações. Se uma entrega antiga sem referência for reprocessada com um ID novo, o sistema não consegue deduzir automaticamente que é a mesma entrega.
 
-## Preparar o projeto novo
+## Preparar exclusivamente um projeto novo e descartável
 
-1. **Crie um projeto Supabase exclusivo para o Rota Livre.** Confira o nome, a região e o identificador do projeto no painel. Comece com contas e entregas fictícias. Mantenha o banco do CD Logística fora dessa configuração.
+Para o projeto existente, consulte [a auditoria e o checklist operacional](AUDITORIA.md). O responsável informa que 001–012 já estão instaladas.
+
+1. **Crie um projeto Supabase exclusivo para o Rotas.** Confira o nome, a região e o identificador do projeto no painel. Comece com contas e entregas fictícias. Mantenha o banco do CD Logística fora dessa configuração.
 2. **Configure o Auth.** Habilite e-mail e senha e desative novas inscrições públicas. Defina senha mínima de 12 caracteres. Revise duração de sessão, limites de autenticação e proteção da conta administrativa no painel. Se o ambiente já estiver publicado, configure a URL do site e permita somente redirecionamentos HTTPS dos domínios controlados.
 3. **Aplique as migrations manualmente no SQL Editor** na ordem abaixo, uma vez cada, na instância confirmada. Confira as tabelas, as permissões e o bucket privado `delivery-documents` ao terminar.
 
@@ -46,4 +48,4 @@ As verificações locais de banco usam PGlite com papéis e concessões de teste
 
 ## Identidade visual
 
-A versão horizontal foi obtida do [cabeçalho institucional do Grupo Petra](https://www.grupopetra.net.br/). O símbolo compacto e o ícone de aba foram recortados desse arquivo, preservando as proporções. Os tons `#CCB57A`, `#D18633` e `#E8E7D6` foram extraídos da imagem. O bordô `#532032` foi escolhido para as superfícies e ações do Rota Livre.
+A versão horizontal foi obtida do [cabeçalho institucional do Grupo Petra](https://www.grupopetra.net.br/). O símbolo compacto e o ícone de aba foram recortados desse arquivo, preservando as proporções. Os tons `#CCB57A`, `#D18633` e `#E8E7D6` foram extraídos da imagem. O bordô `#532032` foi escolhido para as superfícies e ações do Rotas.

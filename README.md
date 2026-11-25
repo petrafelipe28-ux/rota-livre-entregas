@@ -1,4 +1,4 @@
-# Rota Livre · Grupo Petra
+# Rotas · Grupo Petra
 
 Para preparar e homologar o novo Supabase, consulte o [roteiro de segurança](docs/SEGURANCA.md).
 
@@ -26,7 +26,7 @@ Aguarde a mensagem **Ready**, mantenha o terminal aberto e acesse http://localho
 
 ## Prévia sem Supabase (adicionada após a entrega inicial)
 
-Para testar o projeto existente antes de publicar no Render, execute `npm run dev` e abra `/demo`. Há perfis de gestor e motoristas, rotas/entregas fictícias, mapa ilustrativo interativo e sequência persistente apenas no navegador. O acesso real em `/` permanece separado e depende do Supabase. A faixa amarela identifica a demonstração e permite alternar perfis/reiniciar os dados. Consulte [o roteiro e as limitações](docs/DEMONSTRACAO.md). Não houve deploy no Render.
+Para testar o projeto existente antes de publicar no Render, execute `npm run dev` e abra `/demo`. Há perfis de gestor e motoristas, rotas/entregas fictícias, mapa real de Guarulhos com MapLibre e PMTiles e sequência persistente apenas no navegador. O acesso real em `/` permanece separado e depende do Supabase. A faixa amarela identifica a demonstração e permite alternar perfis/reiniciar os dados. Consulte [o roteiro e as limitações](docs/DEMONSTRACAO.md). Não houve deploy no Render.
 
 A demonstração fica em `/demo` e salva os dados fictícios no navegador. A suíte cobre banco, demonstração, importação, API, CSP e escolha da sequência.
 
@@ -77,7 +77,11 @@ No SQL Editor do **novo projeto**, aplique uma vez e nesta ordem:
 8. `supabase/migrations/202611180008_departure_sequences.sql`
 9. `supabase/migrations/202611180009_driver_operation.sql`
 
-As migrations são versionadas e não devem ser reaplicadas manualmente. Alternativamente, vincule **explicitamente o novo projeto** pelo Supabase CLI e use `supabase db push`. Não há comandos que escolham um projeto remoto automaticamente neste repositório.
+10. `202611230010_direct_departure_moves.sql`
+11. `202611230011_optional_departure_reason.sql`
+12. `202611230012_first_departure_invoice_limit.sql`
+
+O responsável informa aplicação manual das versões 001–012. O catálogo efetivo e o histórico do CLI exigem conferência independente. Consulte [auditoria e operação](docs/AUDITORIA.md).
 
 No painel Authentication:
 
@@ -110,7 +114,7 @@ Abra `http://localhost:3000`. Após mudar variáveis, reinicie o servidor. Para 
 
 ### Conferência de rotas pelo motorista
 
-O motorista começa em **Seu caminho.** e vê os cartões de suas entregas autorizadas, mesmo quando pertencem a rotas diferentes. Use **Ver entrega**, **Ver mapa** ou **Próxima saída** no cartão. **Organizar entregas** permite salvar a sequência completa de uma saída. O início da rota continua exigindo confirmação. [Entregas, saídas e homologação](docs/SAIDAS.md)
+O motorista começa em **Minhas entregas** e vê os cartões de suas entregas autorizadas, mesmo quando pertencem a rotas diferentes. Use **Ver entrega** ou **Próxima saída** no cartão e **Ver mapa** no topo. **Organizar entregas** permite salvar a sequência completa de uma saída. O início da rota continua exigindo confirmação. [Entregas, saídas e homologação](docs/SAIDAS.md)
 
 No CSV ou Excel, mapeie as colunas opcionais **Bairro**, **Valor da NF** e **Valor do pedido**. O XML preenche somente o total fiscal `total/ICMSTot/vNF` e o bairro do endereço escolhido. Valores ausentes aparecem como **Valor não informado**. Os dois valores também saem em colunas distintas na exportação Excel.
 
@@ -130,7 +134,7 @@ O gestor pode selecionar uma entrega pendente e abrir **Revisar agrupamento**. A
 ### Motorista
 
 1. Entre com sua conta: apenas rotas próprias e liberadas são retornadas pelo banco.
-2. Selecione **Ver mapa** no cartão de uma entrega cuja rota esteja liberada.
+2. Selecione **Ver mapa** no topo de **Minhas entregas**.
 3. Clique em **Escolher sequência**. Toque em marcadores ou cartões e use **Escolher na sequência** para montar primeira, segunda, terceira parada etc. Paradas não escolhidas continuam no fim, na ordem anterior; concluídas preservam suas posições.
 4. Alternativamente, use subir/descer ou arraste os cartões no computador. No celular, os botões evitam depender de arrastar e soltar.
 5. Use **Salvar sequência**. A ordem só é confirmada após sucesso no banco. O sistema alerta ao tentar sair ou recarregar com edição pendente. Se outro usuário alterou a rota, será solicitado recarregar.
@@ -191,7 +195,7 @@ npm audit --omit=dev
 
 O teste de banco executa **as migrations reais** em PGlite/PostgreSQL com papéis `authenticated` e `anon`, `auth.uid()` de teste e estruturas mínimas de Auth/Storage. Testa RLS e RPCs de verdade, sem simular retorno do banco. Ele não substitui a homologação do serviço Supabase Auth/Storage hospedado.
 
-Após configurar o Supabase, há um teste de integração opcional com login real e contas temporárias:
+A integração hospedada é opcional e usa exclusivamente o projeto descartável identificado em .env.hml. Veja as credenciais e a limpeza em [TESTES.md](docs/TESTES.md).
 
 ```bash
 ALLOW_INTEGRATION_TESTS=true npm run test:live

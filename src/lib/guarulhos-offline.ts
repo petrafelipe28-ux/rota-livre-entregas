@@ -1,9 +1,10 @@
+import { mapWorkerUrl } from './guarulhos-worker';
 import { pilotArchive, pilotCache, pilotPage, pilotSnapshot } from './guarulhos-pilot';
 import { initialMap, manifestPath, needsCheck, parseManifest, validateMap, type MapManifest } from './guarulhos-version';
 
 export const mapStateKey = 'rota-livre:guarulhos:v2:cartografia';
 const mapCache = 'rota-livre-guarulhos-cartografia-v2';
-const shellVersion = '/guarulhos/leitor-offline-v3';
+const shellVersion = '/guarulhos/leitor-offline-v4';
 const glyphs = ['0-255', '256-511', '8192-8447'];
 type Installed = MapManifest & { legacy?: boolean };
 export type Cartography = {
@@ -195,7 +196,7 @@ export async function prepareOfflineShell() {
   }
   const cache = await window.caches.open(pilotCache);
   const shell = await getResource(pilotPage);
-  const files = [...shellAssets(await shell.clone().text()), '/grupo-petra.png', '/grupo-petra-simbolo.png',
+  const files = [...shellAssets(await shell.clone().text()), new URL(mapWorkerUrl, location.origin).pathname, '/grupo-petra.png', '/grupo-petra-simbolo.png',
     ...glyphs.map((range) => `/guarulhos/fonts/Noto%20Sans%20Regular/${range}.pbf`)];
   for (let index = 0; index < files.length; index += 5) {
     await Promise.all(files.slice(index, index + 5).map(async (path) => {
