@@ -96,6 +96,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     [modalError, setModalError] = useState('');
   const [search, setSearch] = useState(''),
     [date, setDate] = useState(''),
+    [endDate, setEndDate] = useState(''),
     [filter, setFilter] = useState('all'),
     [reportStatus, setReportStatus] = useState('all');
   const [dirty, setDirty] = useState(false);
@@ -265,7 +266,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       routes.filter((r) => {
         const q = search.trim().toLocaleLowerCase('pt-BR');
         return (
-          (!date || r.planned_date === date) &&
+          (page === 'overview' ? ((!date || r.planned_date >= date) && (!endDate || r.planned_date <= endDate)) : (!date || r.planned_date === date)) &&
           (filter === 'all' || r.state === filter) &&
           (!q ||
             `${r.name} ${r.region} ${drivers.find((d) => d.id === r.driver_id)?.name ?? ''}`
@@ -280,7 +281,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             ))
         );
       }),
-    [routes, search, date, filter, drivers, deliveries],
+    [routes, search, date, endDate, page, filter, drivers, deliveries],
   );
   const visibleDeliveries = deliveries.filter(
     (d) =>
@@ -475,6 +476,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   function changePage(p: Page, originalRouteId?: string) {
     if (!discardAllowed()) return;
     setPage(p);
+    setEndDate('');
     setMenu(false);
     setSearch('');
     setFilter('all');
@@ -625,12 +627,9 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             className={'nav-item ' + (page === 'settings' ? 'active' : '')}
             onClick={() => changePage('settings')}
           >
-            <Settings size={19} />
-            Minha conta
+            <Settings size={19} /> Editar
           </button>
-          <div className="sidebar-version">
-            <i className="dot lime" /> OPERAÇÃO INDEPENDENTE <span>v1.0</span>
-          </div>
+
         </div>
       </aside>
       {menu && (
@@ -688,7 +687,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               alterações precisam de conexão para serem salvas.
             </div>
           )}
-          {!reviewingDriverRoute && !reviewingOperation && <div className="page-heading">
+          {page !== 'overview' && !reviewingDriverRoute && !reviewingOperation && <div className="page-heading">
             <div>
 
               <h1>{title}</h1>
@@ -720,7 +719,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               )}
             </div>
           </div>}
-          {manager && ['overview', 'routes'].includes(page) && !reviewingOperation && (
+          {manager && page === 'routes' && !reviewingOperation && (
             <div className="filterbar">
               <label className="search-field">
                 <Search size={18} />
@@ -773,7 +772,36 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           )}
           {page === 'overview' && manager && (
             <>
-              <DriverDepartureSummary routes={visibleRoutes} deliveries={visibleDeliveries} departures={driverDepartures} people={drivers} selectedDate={date} />
+              <header className="overview-heading">
+                <h1>{title}</h1>
+                <div className="overview-filters">
+                  <div className="overview-control"><span>Período</span>
+                    <details className="overview-popover"><summary><CalendarDays size={16}/>{date || endDate
+                      ? [date ? displayPlannedDate(date) : 'Início', endDate ? displayPlannedDate(endDate) : 'Sem data final'].join(' – ')
+                      : 'Todas as datas'}<ChevronDown size={14}/></summary>
+                      <div className="overview-options">
+                        <label>De<input type="date" value={date} max={endDate || undefined} onChange={e => setDate(e.target.value)}/></label>
+                        <label>Até<input type="date" value={endDate} min={date || undefined} onChange={e => setEndDate(e.target.value)}/></label>
+                        <button className="text-btn" onClick={() => {setDate(''); setEndDate('');}}>Limpar período</button>
+                      </div>
+                    </details>
+                  </div>
+                  <label className="overview-control"><span>Situação</span>
+                    <select value={filter} onChange={e => setFilter(e.target.value)}>
+                      <option value="all">Todas as situações</option><option value="planned">Planejadas</option>
+                      <option value="in_progress">Em andamento</option><option value="completed">Finalizadas</option>
+                    </select>
+                  </label>
+                  <details className="overview-popover overview-actions"><summary aria-label="Busca e ações da visão geral"><Search size={17}/></summary>
+                    <div className="overview-options">
+                      <label>Buscar entregas<input type="search" value={search} placeholder="Rota, cliente, pedido ou NF" onChange={e => setSearch(e.target.value)}/></label>
+                      <button className="btn secondary" onClick={() => void refresh()} disabled={busy}><RefreshCw size={15}/> Atualizar dados</button>
+                      <button className="btn primary" onClick={() => openModal('route')}><Plus size={15}/> Nova rota</button>
+                    </div>
+                  </details>
+                </div>
+              </header>
+              <DriverDepartureSummary routes={visibleRoutes} deliveries={visibleDeliveries} departures={driverDepartures} people={drivers} />
               <div className="dashboard-grid">
                 <div className="panel routes-overview" style={{ display: 'none' }}>
                   <div className="panel-heading">

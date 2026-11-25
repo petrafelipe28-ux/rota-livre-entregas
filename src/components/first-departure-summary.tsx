@@ -62,13 +62,17 @@ export default function DriverDepartureSummary({ routes, deliveries, departures,
       {cards.map(n => {
         if (n === 'count') return <article key={n} className="panel dashboard-stat">
           <span className="stat-icon"><Package size={20}/></span>
-          <small>Total de entregas</small><strong>{rows.length}</strong>
+          <small>Total de entregas</small><strong>{rows.length}</strong><small>Total de entregas</small>
         </article>;
         const items = n ? groups.get(n)! : rows;
         const value = invoiceCents(items);
         const cap = knownLimit ?? individual?.find(s => s.number === n)?.limit_cents;
         const limit = cap == null ? null : BigInt(cap);
         const state = limit === null ? 'Limite não configurado' : value > limit ? 'Ultrapassado' : value === limit ? 'Atingido' : 'Dentro do limite';
+        const scopeKeys = new Set(scoped.filter(r => routeNumbers.get(r.id) === n).map(r => JSON.stringify([r.driver_id, r.planned_date])));
+        const caps = [...scopeKeys].map(key => remote[key]?.find(entry => entry.number === n));
+        const capsKnown = caps.length > 0 && caps.every(Boolean);
+        const hasLimit = caps.some(entry => entry?.limit_cents != null);
         const Icon = n ? RouteIcon : Receipt;
         return <article key={n} className="panel dashboard-stat" aria-current={n && n === selectedNumber ? 'true' : undefined}>
           <span className={'stat-icon ' + (n ? 'teal-bg' : 'navy-bg')}><Icon size={20}/></span>
@@ -76,6 +80,10 @@ export default function DriverDepartureSummary({ routes, deliveries, departures,
           <strong className={n && driverId && limit !== null ? value > limit ? 'text-error' : value === limit ? 'financial-amber' : 'departure-limit-ok' : undefined}>{displayCents(value)}</strong>
           <small>{items.length} {items.length === 1 ? 'entrega' : 'entregas'}</small>
           {!n && <small>{period}</small>}
+          {!!n && !driverId && <div className="overview-limit">
+            <small>Saldo disponível: {hasLimit ? 'por motorista' : '—'}</small>
+            <small>{!capsKnown ? 'Limite indisponível' : hasLimit ? 'Limite individual por motorista' : 'Limite não configurado'}</small>
+          </div>}
           {!!n && driverId && <><small>Limite financeiro · {limit === null ? '—' : displayCents(limit)}</small>
             <small>Saldo disponível · {limit === null ? '—' : displayCents(limit > value ? limit-value : 0n)}</small>
             <small>{cap == null && knownLimit === undefined && !individual?.length ? 'Limite indisponível' : state}</small>
