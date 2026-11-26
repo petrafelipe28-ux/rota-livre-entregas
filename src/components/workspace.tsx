@@ -61,7 +61,7 @@ const navItems: {
     manager: true,
   },
   { id: 'routes', label: 'Minhas entregas', icon: RouteIcon },
-  { id: 'import', label: 'Importar entregas', icon: Upload, manager: true },
+  { id: 'import', label: 'Importar e Exportar', icon: Upload, manager: true },
   { id: 'drivers', label: 'Motoristas', icon: Users, manager: true },
   { id: 'departures', label: 'Saída dos motoristas', icon: Package, manager: true },
 ];
@@ -460,7 +460,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     overview: 'Visão geral',
     routes: manager ? 'Rotas de entrega' : 'Minhas entregas',
     departures: 'Saída dos motoristas',
-    import: 'Importar entregas',
+    import: 'Importar rotas e exportar entregas',
     drivers: 'Motoristas',
     vehicles: 'Veículos',
     settings: 'Minha conta',
