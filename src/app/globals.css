@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-/* Demonstração opt-in em /demo. Dados locais, sem credenciais de produção. */
+
 .demo-shell {
   --demo-bar-height: 100px;
   padding-top: var(--demo-bar-height);
@@ -713,7 +713,7 @@ progress::-moz-progress-bar {
   background: #fff4db;
   color: #765313;
 }
-/* Entrada */
+
 .auth-page {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1214,7 +1214,7 @@ code {
 .mobile-bottom-nav {
   display: none;
 }
-/* Rotas */
+
 .section-label {
   display: flex;
   align-items: center;
@@ -2490,7 +2490,7 @@ td .text-error {
     bottom: 26px;
   }
 }
-/* Mobile */
+
 @media (min-width: 1600px) {
   .sidebar {
     width: 255px;
@@ -4003,7 +4003,7 @@ td .text-error {
   }
 }
 
-/* Identidade institucional compartilhada pelas telas operacionais. */
+
 .sidebar {
   background: linear-gradient(165deg, #401124, #300d1c);
   overflow-y: auto;
@@ -4085,7 +4085,7 @@ td .text-error {
   .dashboard-map .map-canvas { height: 54svh; min-height: 300px; }
 }
 
-/* Composição do painel do gestor */
+
 .overview-heading, .overview-filters { display:flex; align-items:center; gap:16px; }
 .overview-heading { justify-content:space-between; flex-wrap:wrap; margin:8px 0 28px; }
 .overview-heading h1 { font-size:clamp(25px,2.35vw,37px); line-height:1.15; letter-spacing:-.045em; color:#2d1a24; }
