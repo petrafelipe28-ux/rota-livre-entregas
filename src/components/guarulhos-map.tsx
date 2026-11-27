@@ -264,79 +264,87 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
     }
   }
 
-  return <div className="map-shell guarulhos-map">
-    <div className="map-canvas" ref={container} aria-label="Mapa de ruas de Guarulhos e paradas fictícias" data-map-ready={ready} />
-    <div className="map-heading">
-      <span><MapPin size={17} /> Guarulhos</span>
-      <button className="icon-btn" type="button" aria-label="Visão geral de Guarulhos" onClick={() => instance.current?.jumpTo({ center, zoom: 11.65 })}><LocateFixed size={19} /></button>
+       
+  return (
+    <div className="map-shell guarulhos-map">
+      <div
+        className="map-canvas"
+        ref={container}
+        aria-label="Mapa de ruas de Guarulhos e paradas fictícias"
+        data-map-ready={ready}
+      />
+
+      <div className="map-heading">
+        <span>
+          <MapPin size={17} /> guarulhos
+        </span>
+        <button
+          className="icon-btn"
+          type="button"
+          aria-label="Visão geral de Guarulhos"
+          onClick={() =>
+            instance.current?.jumpTo({ center, zoom: 11.65 })
+          }
+        >
+          <LocateFixed size={19} />
+        </button>
+      </div>
+
+      {mapError && (
+        <p className="notice error" role="alert">
+          {mapError}
+        </p>
+      )}
+
+      <div className="guarulhos-offline">
+        {progress && (
+          <label>
+            Preparação do mapa
+            <progress max={100} value={progress.percent} />
+            {progress.percent}%
+          </label>
+        )}
+
+        <button
+          type="button"
+          className="btn secondary"
+          disabled={offline || !!progress || checking}
+          onClick={verify}
+        >
+         
+        </button>
+
+        {(!maps.active || maps.available) && (
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={offline || !!progress || checking || !ready}
+            onClick={prepare}
+          >
+            {maps.active
+              ? 'Baixar atualização'
+              : 'Preparar mapa offline'}
+          </button>
+        )}
+
+        {maps.active && (
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={!!progress || checking}
+            onClick={remove}
+          >
+            
+          </button>
+        )}
+
+        {error && (
+          <p className="notice error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
     </div>
-    {mapError && <p className="notice error" role="alert">{mapError}</p>}
-    <div className="guarulhos-offline">
-     {progress && (
-    <label>
-      Preparação do mapa
-      <progress max={100} value={progress.percent} />
-      {progress.percent}%
-    </label>
-  )}
-
-  <button
-    type="button"
-    className="btn secondary"
-    disabled={offline || !!progress || checking}
-    onClick={verify}
-  >
-  
-  </button>
-
-  {(!maps.active || maps.available) && (
-    <button
-      type="button"
-      className="btn secondary"
-      disabled={offline || !!progress || checking || !ready}
-      onClick={prepare}
-    >
-      {maps.active ? 'Baixar atualização' : 'Preparar mapa offline'}
-    </button>
-  )}
-
-  {maps.active && (
-    <button
-      type="button"
-      className="btn secondary"
-      disabled={!!progress || checking}
-      onClick={remove}
-    >
-
-    </button>
-  )}
-
-  {error && (
-    <p className="notice error" role="alert">
-      {error}
-    </p>
-  )}
-</div>
-      <strong>Mapa offline de Guarulhos</strong>
-      {offline && <strong>Modo offline</strong>}
-      <p>Cartografia real de Guarulhos · OpenStreetMap e Protomaps</p>
-      <p>Pedidos fictícios sem localização validada ficam na lista de paradas.</p>
-      <p role="status">{progress ? (progress.phase === 'validate' ? 'Validando a cartografia…' : 'Baixando cartografia…')
-        : checking ? 'Verificando atualização…' : error ? 'Erro na atualização.' : maps.available && maps.active ? 'Atualização disponível.'
-          : maps.active && maps.lastCheck && !offline ? 'Mapa atualizado.' : maps.active ? 'Mapa disponível offline.' : 'Nenhum pacote offline preparado.'}</p>
-      <p>{maps.active ? `Versão instalada ${maps.active.version} · ${megabytes(maps.active.bytes)}` : 'Versão instalada —'}</p>
-      <p>Última verificação {maps.lastCheck ? new Date(maps.lastCheck).toLocaleString('pt-BR') : '—'}</p>
-      <p>Última sincronização das entregas {syncedAt ? new Date(syncedAt).toLocaleString('pt-BR') : '—'}</p>
-      {(!maps.active || maps.available) && <p>Espaço estimado {megabytes((maps.available ?? initialMap).bytes + (maps.active ? 0 : 5_000_000))}</p>}
-      {progress && <label>Preparação do mapa <progress max={100} value={progress.percent} /> {progress.percent}%</label>}
-      <button type="button" className="btn secondary" disabled={offline || !!progress || checking} onClick={verify}>Verificar atualização</button>
-      {(!maps.active || maps.available) && <button type="button" className="btn secondary"
-        disabled={offline || !!progress || checking || !ready} onClick={prepare}>
-        {maps.active ? 'Baixar atualização' : 'Preparar mapa offline'}
-      </button>}
-      {maps.active && <button type="button" className="btn secondary" disabled={!!progress || checking} onClick={remove}>Apagar mapa offline</button>}
-      {error && <p className="notice error" role="alert">{error}</p>}
-      {items.length > visible.length && <p>{items.length - visible.length} entrega(s) sem coordenadas verificadas. Consulte a lista.</p>}
-    </div>
-  </div>;
+  );
 }
+ 

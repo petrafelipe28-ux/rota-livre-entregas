@@ -4140,7 +4140,7 @@ border-top: none;
 }
 
   .guarulhos-map .guarulhos-offline >strong,
-  .guarulhos-map .guarulhos-offline >p:not (.notice) 
+  .guarulhos-map .guarulhos-offline >p:not(.notice) 
   {
   display: none;
   } 
