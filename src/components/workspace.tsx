@@ -1019,7 +1019,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             <div className="panel">
               <div className="panel-heading">
                 <div>
-                  <h2>Gente que faz a operação acontecer</h2>
+             
                   <p className="muted">
                     {driverCount} motorista(s) com acesso ativo
                   </p>
