@@ -272,6 +272,51 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
     </div>
     {mapError && <p className="notice error" role="alert">{mapError}</p>}
     <div className="guarulhos-offline">
+     {progress && (
+    <label>
+      Preparação do mapa
+      <progress max={100} value={progress.percent} />
+      {progress.percent}%
+    </label>
+  )}
+
+  <button
+    type="button"
+    className="btn secondary"
+    disabled={offline || !!progress || checking}
+    onClick={verify}
+  >
+    Verificar atualização
+  </button>
+
+  {(!maps.active || maps.available) && (
+    <button
+      type="button"
+      className="btn secondary"
+      disabled={offline || !!progress || checking || !ready}
+      onClick={prepare}
+    >
+      {maps.active ? 'Baixar atualização' : 'Preparar mapa offline'}
+    </button>
+  )}
+
+  {maps.active && (
+    <button
+      type="button"
+      className="btn secondary"
+      disabled={!!progress || checking}
+      onClick={remove}
+    >
+      Apagar mapa offline
+    </button>
+  )}
+
+  {error && (
+    <p className="notice error" role="alert">
+      {error}
+    </p>
+  )}
+</div>
       <strong>Mapa offline de Guarulhos</strong>
       {offline && <strong>Modo offline</strong>}
       <p>Cartografia real de Guarulhos · OpenStreetMap e Protomaps</p>
