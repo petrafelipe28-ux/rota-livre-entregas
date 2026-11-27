@@ -4128,3 +4128,19 @@ td .text-error {
   .main-content[data-page="overview"] .dashboard-stat { min-height:147px; }
   .main-content[data-page="overview"] .dashboard-map .map-canvas { height:52svh; }
 }
+
+.guarulhos-map .guarulhos-offline {
+ display: flex;
+flex-wrap: wrap;
+align-items: center;
+gap: 8px;
+padding: 10px 12px;
+background: transparent;
+border top: none;
+}
+
+  .guarulhos-map .guarulhos-offline 
+  > :not (button) :not (label) :not (.notice) 
+  {
+  display: none;
+  }
