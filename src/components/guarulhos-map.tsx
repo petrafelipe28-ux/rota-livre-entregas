@@ -286,7 +286,7 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
     disabled={offline || !!progress || checking}
     onClick={verify}
   >
-    Verificar atualização
+  
   </button>
 
   {(!maps.active || maps.available) && (
@@ -307,7 +307,7 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
       disabled={!!progress || checking}
       onClick={remove}
     >
-      Apagar mapa offline
+
     </button>
   )}
 
