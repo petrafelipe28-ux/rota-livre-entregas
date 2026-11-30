@@ -1042,6 +1042,36 @@ code {
   font-size: 11px;
   color: var(--muted);
 }
+/* Icon swap: https://github.com/Jakubantalik/transitions.dev/blob/main/skills/transitions-dev/09-icon-swap.md */
+.mobile-menu .t-icon-swap {
+  --icon-swap-dur: 250ms;
+  --icon-swap-blur: 2px;
+  --icon-swap-start-scale: 0.25;
+  --icon-swap-ease: ease-in-out;
+  position: relative;
+  display: inline-grid;
+}
+.mobile-menu .t-icon-swap .t-icon {
+  grid-area: 1 / 1;
+  transition: opacity var(--icon-swap-dur) var(--icon-swap-ease),
+    filter var(--icon-swap-dur) var(--icon-swap-ease),
+    transform var(--icon-swap-dur) var(--icon-swap-ease);
+}
+.mobile-menu .t-icon-swap[data-state="a"] .t-icon[data-icon="a"],
+.mobile-menu .t-icon-swap[data-state="b"] .t-icon[data-icon="b"] {
+  opacity: 1;
+  filter: blur(0);
+  transform: scale(1);
+}
+.mobile-menu .t-icon-swap[data-state="a"] .t-icon[data-icon="b"],
+.mobile-menu .t-icon-swap[data-state="b"] .t-icon[data-icon="a"] {
+  opacity: 0;
+  filter: blur(var(--icon-swap-blur));
+  transform: scale(var(--icon-swap-start-scale));
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-menu .t-icon-swap .t-icon { transition: none !important; }
+}
 .breadcrumb strong {
   font-weight: 500;
   color: var(--ink);
@@ -2777,6 +2807,7 @@ td .text-error {
   }
   .sidebar.is-open {
     transform: translateX(0);
+    z-index: 1102;
   }
   .sidebar .logo {
     font-size: 28px;
@@ -2817,6 +2848,20 @@ td .text-error {
   .mobile-menu {
     display: inline-flex;
     margin-left: -7px;
+  }
+  .mobile-menu[aria-expanded="true"] {
+    position: fixed;
+    top: 12px;
+    left: 252px;
+    z-index: 1101;
+    margin: 0;
+    background: #fff;
+  }
+  .demo-shell .mobile-menu[aria-expanded="true"] {
+    top: calc(var(--demo-bar-height) + 12px);
+  }
+  .topbar:has(.mobile-menu[aria-expanded="true"]) {
+    z-index: 1101;
   }
   .breadcrumb {
     gap: 8px;

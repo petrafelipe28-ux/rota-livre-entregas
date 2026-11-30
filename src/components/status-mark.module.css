@@ -1,0 +1,50 @@
+.mark {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  overflow: visible;
+  color: currentColor;
+}
+.track, .ring, .check, .cross, .warning {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.track { opacity: 0; transition: opacity 200ms ease; }
+.ring {
+  transform-origin: center;
+  transform: rotate(-90deg);
+  stroke-dasharray: 4 8.5;
+  opacity: .65;
+  transition: stroke-dasharray 250ms cubic-bezier(.77, 0, .175, 1), opacity 200ms ease;
+}
+.check, .cross, .warning {
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition: stroke-dashoffset 240ms cubic-bezier(.23, 1, .32, 1), opacity 150ms ease;
+}
+.mark[data-status='loading'] .track, .mark[data-status='progress'] .track { opacity: .2; }
+.mark[data-status='loading'] .ring {
+  stroke-dasharray: 68 32;
+  opacity: 1;
+  animation: status-spin 1.1s linear infinite;
+}
+.mark[data-status='progress'] .ring {
+  stroke-dasharray: calc(var(--status-progress) * 100) 100;
+  opacity: 1;
+}
+.mark:is([data-status='success'], [data-status='error'], [data-status='warning']) .ring {
+  stroke-dasharray: 100 0;
+  opacity: 1;
+}
+.mark[data-status='success'] .check,
+.mark[data-status='error'] .cross,
+.mark[data-status='warning'] .warning { opacity: 1; stroke-dashoffset: 0; }
+@keyframes status-spin { to { transform: rotate(270deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .ring { animation: none !important; }
+  .track, .ring, .check, .cross, .warning { transition: none; }
+}
