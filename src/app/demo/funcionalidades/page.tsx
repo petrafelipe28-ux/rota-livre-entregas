@@ -6,6 +6,10 @@ export default function DemoFeatures() {
       <a href={pilotPage} className="text-btn">
         ← Voltar à demonstração
       </a>
+      <div className="notice info">
+        <p>Para experimentar a transferência manual de entregas no próximo dia de trabalho com dados fictícios, use a demonstração funcional abaixo. O piloto de Guarulhos permanece em modo de consulta.</p>
+        <a href="/demo/transferencia" className="btn secondary">Testar transferência do gestor</a>
+      </div>
       <span className="eyebrow">O QUE VOCÊ ESTÁ TESTANDO</span>
       <h1>Demonstração e operação real</h1>
       <p>
