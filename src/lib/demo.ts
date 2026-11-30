@@ -559,15 +559,19 @@ export class DemoStore {
         .filter((d) => d.route_id === target.id).map((d) => d.position));
       const operation = crypto.randomUUID();
       for (const stop of selected) {
+        const previousScheduledDate = stop.scheduled_date;
         stop.route_id = target.id;
+        stop.scheduled_date = preview.destination_date;
         stop.position = ++position;
         stop.updated_at = new Date().toISOString();
         this.event(route.id, 'next_workday_moved_out', {
           operation, destination_date: preview.destination_date,
+          previous_scheduled_date: previousScheduledDate,
           target: target.id, reason: a.p_reason,
         }, stop.id);
         this.event(target.id, 'next_workday_moved_in', {
           operation, destination_date: preview.destination_date,
+          previous_scheduled_date: previousScheduledDate,
           source: route.id, reason: a.p_reason,
         }, stop.id);
       }
