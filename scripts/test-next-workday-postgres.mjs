@@ -79,6 +79,10 @@ for (const [tag,signature] of pinned) {
   const start=before.indexOf(quote),end=before.indexOf(quote,start+quote.length);
   check(end>start,'Unclosed SQL body: '+signature);
   command(before.slice(0,start+quote.length)+body+before.slice(end));
+  command("ALTER FUNCTION "+signature+" SECURITY DEFINER; "+
+    "ALTER FUNCTION "+signature+" SET search_path = ''; "+
+    "REVOKE ALL ON FUNCTION "+signature+" FROM PUBLIC,anon,authenticated,service_role; "+
+    "GRANT EXECUTE ON FUNCTION "+signature+" TO postgres,authenticated;");
 }
 runFile(fixture);
 runFile(resolve('supabase/proposals/next_workday_transfer_review.sql'));
