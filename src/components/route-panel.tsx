@@ -40,6 +40,7 @@ import { rpc, db } from '@/lib/supabase';
 import { isDemo } from '@/lib/demo';
 import { Modal, Field, Empty, Busy } from './ui';
 import DeliveryInformation from './delivery-information';
+import NextWorkdayTransfer from './next-workday-transfer';
 const DeliveryMap = dynamic(() => import('./delivery-map'), {
   ssr: false,
   loading: () => (
@@ -331,6 +332,12 @@ export default function RoutePanel({
             <History size={17} />
             <span>Histórico</span>
           </button>
+          {profile.role === 'manager' && route.state === 'planned' && (
+            <NextWorkdayTransfer
+              route={route} items={items} onRefresh={onRefresh}
+              notify={notify} disabled={busy || changed || builder}
+            />
+          )}
           {profile.role === 'manager' && route.state === 'planned' && (
             <button
               className="btn secondary"
