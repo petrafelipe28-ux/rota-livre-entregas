@@ -164,8 +164,19 @@ BEGIN
       WHERE d.id=ANY(p_ids) AND d.route_id=p_source AND d.status='pending')
       <> cardinality(p_ids)
   THEN RAISE EXCEPTION 'Selecione apenas entregas pendentes da rota original'; END IF;
+  IF source.departure_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.delivery_departures w
+      WHERE w.id=source.departure_id AND w.released_at IS NOT NULL
+  ) THEN RAISE EXCEPTION 'A saída de origem já foi liberada'; END IF;
   destination_date := private.next_driver_workday(source.driver_id,source.planned_date);
   IF destination_date IS NULL THEN RAISE EXCEPTION 'Configure a agenda do motorista antes de transferir'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.routes r
+    WHERE r.driver_id=source.driver_id AND r.planned_date=destination_date
+      AND r.departure_id IS NULL
+      AND (r.state<>'planned' OR r.released
+        OR r.started_at IS NOT NULL OR r.completed_at IS NOT NULL)
+  ) THEN RAISE EXCEPTION 'A primeira saída do destino já está liberada ou iniciada'; END IF;
   SELECT count(*),
     coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'version',version) ORDER BY name,id),'[]'::jsonb)
     INTO option_count,options FROM public.routes
