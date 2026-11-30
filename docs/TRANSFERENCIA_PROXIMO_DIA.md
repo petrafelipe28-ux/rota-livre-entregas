@@ -6,6 +6,11 @@ O gestor seleciona de 1 a 100 entregas **pendentes** da rota e solicita transfer
 
 A primeira saída usa \`routes.departure_id IS NULL\`. Outras saídas usam \`delivery_departures\` e não são destinos desta operação.
 
+## Prévia fictícia no aplicativo
+
+Acesse `/demo/transferencia` para experimentar a tela do gestor sem Supabase.
+A demonstração padrão `/demo?mapa=guarulhos` permanece protegida em modo de consulta; não habilite operações de escrita nesse piloto.
+
 ## Funcionamento
 
 1. O gestor abre uma rota planejada, ainda não liberada, e seleciona as entregas.
@@ -30,7 +35,7 @@ Todas as operações são exclusivas de gestor autenticado e ativo. Os registros
 
 Para escrita financeira, a operação usa o mesmo bloqueio de transação das migrations 012/013; reaproveita seus triggers, os saldos por motorista/data/saída, o cálculo por NF-e válida e as versões da origem e do destino. A confirmação rejeita saídas liberadas, iniciadas ou concluídas, inclusive a saída inicial do destino em outras rotas.
 
-São preservados os UUIDs, notas, valores, endereços e outros dados da entrega. A auditoria registra gestor, motivo, data, rotas e identificador da operação, em eventos de saída e entrada.
+São preservados os UUIDs, notas, valores, endereços e outros dados da entrega. A data prevista (`scheduled_date`) é atualizada para a data de destino e o valor anterior permanece nos eventos de auditoria. A auditoria registra gestor, motivo, data, rotas e identificador da operação, em eventos de saída e entrada.
 
 ## Verificações automatizadas
 
