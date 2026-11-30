@@ -90,7 +90,7 @@ for (let i=0;i<3;i++) {
     "'"+ids[i]+"','"+source+"',"+(i+1)+",'Cliente "+i+"','Rua Exemplo, 123','01001000','São Paulo','SP','ORD"+i+"','INV"+i+"',"+[250,180,320][i]+",'"+(i===0?nfeKey:'')+"')");
 }
 command("INSERT INTO public.deliveries(route_id,position,customer,address,postal_code,city,state,order_number,invoice_number,invoice_amount,nfe_key) VALUES("+
-  "'"+target+"',1,'Cliente destino','Rua Exemplo, 456','01001000','São Paulo','SP','DEST','DEST',100,'"+nfeKey+"')");
+  "'"+target+"',1,'Cliente destino','Rua Exemplo, 456','01001000','São Paulo','SP','DEST','DEST',100,'')");
 actorQuery(manager,"SELECT public.save_driver_work_calendar('"+source+"',ARRAY[1,2,3,4,5]::smallint[],'[]'::jsonb)");
 actorQuery(manager,"SELECT public.set_driver_cargo_limit('"+driver+"',0,70000)");
 const list="ARRAY["+ids.map(id=>"'"+id+"'::uuid").join(',')+"]";
