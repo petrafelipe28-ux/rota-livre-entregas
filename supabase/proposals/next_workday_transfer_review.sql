@@ -205,7 +205,9 @@ BEGIN
     'source',source.id,'source_version',source.version,'driver',source.driver_id,
     'source_date',source.planned_date,'destination_date',destination_date,
     'targets',options,'target',target.id,'target_version',target.version,
-    'can_create',option_count=0,'count',cardinality(p_ids),
+    'can_create',NOT EXISTS(SELECT 1 FROM public.routes r
+       WHERE r.driver_id=source.driver_id AND r.planned_date=destination_date
+         AND r.departure_id IS NULL),'count',cardinality(p_ids),
     'selected_cents',selected_cents::text,'existing_cents',existing_cents::text,
     'projected_cents',projected_cents::text,'limit_cents',limit_cents::text,
     'balance_cents',CASE WHEN limit_cents IS NULL THEN NULL ELSE (limit_cents-projected_cents)::text END,
