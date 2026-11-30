@@ -135,7 +135,7 @@ END $$;
 -- calling this routine again.
 CREATE FUNCTION private.next_workday_transfer_check(
   p_source uuid, p_source_version integer, p_ids uuid[], p_target uuid
-) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $
 DECLARE
   source public.routes;
   target public.routes;
@@ -217,7 +217,7 @@ END $$;
 
 CREATE FUNCTION public.preview_next_workday_transfer(
   p_source uuid,p_source_version integer,p_ids uuid[],p_target uuid DEFAULT NULL
-) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+) RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '' AS $
   SELECT private.next_workday_transfer_check(p_source,p_source_version,p_ids,p_target)
 $$;
 
