@@ -115,5 +115,36 @@ test('next-workday SQL proposal in an isolated PGlite database', async (t) => {
         [driver])).rows[0].work_date;
       assert.equal(next,'2026-12-01');
     });
+    await t.test('duplicate NF-e is counted once and blocked batch leaves data unchanged',async()=>{
+      await as(manager,
+        "select public.save_driver_work_calendar($1::uuid,ARRAY[1,2,3,4,5]::smallint[],'[]'::jsonb)",[source]);
+      const second=(await as<{id:string}>(manager,routeCreate,
+        ['Outra origem','2026-11-27',driver])).rows[0].id;
+      const duplicateKey='7'.repeat(44);
+      await pg.query('update public.deliveries set nfe_key=$1 where id=$2',
+        [duplicateKey,ids[0]]);
+      const newIds=[randomUUID(),randomUUID()];
+      for(let i=0;i<2;i++)
+        await pg.query([
+          'insert into public.deliveries(id,route_id,position,customer,address,postal_code,city,state,',
+          'order_number,invoice_number,invoice_amount,nfe_key)',
+          "values($1,$2,$3,$4,'Rua Exemplo 123','01001000','São Paulo','SP',$5,$6,$7,$8)",
+        ].join(''),[newIds[i],second,i+1,'Segundo cliente '+i,
+          'NEW'+i,'NEWINV'+i,[100,300][i],i===0?duplicateKey:'']);
+      const preview=(await as<{result:{
+        selected_cents:string;existing_cents:string;projected_cents:string;capacity_ok:boolean
+      }}>(manager,'select public.preview_next_workday_transfer($1::uuid,1,$2::uuid[],$3::uuid) result',
+        [second,newIds,target])).rows[0].result;
+      assert.equal(preview.selected_cents,'40000');
+      assert.equal(preview.existing_cents,'85000');
+      assert.equal(preview.projected_cents,'115000');
+      assert.equal(preview.capacity_ok,false);
+      await assert.rejects(as(manager,
+        "select public.transfer_deliveries_next_workday($1::uuid,1,$2::uuid[],$3::uuid,2,false,'limit')",
+        [second,newIds,target]),/saldo financeiro/i);
+      const unmoved=await pg.query<{route_id:string}>(
+        'select route_id from public.deliveries where id=any($1::uuid[])',[newIds]);
+      assert.ok(unmoved.rows.every((r)=>r.route_id===second));
+    });
   }finally{await pg.close();}
 });
