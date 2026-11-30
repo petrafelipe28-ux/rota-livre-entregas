@@ -140,7 +140,7 @@ DECLARE
   source public.routes;
   target public.routes;
   destination_date date;
-  limit_cents bigint;
+  cap_value bigint;
   selected_cents numeric;
   existing_cents numeric;
   projected_cents numeric;
@@ -180,8 +180,8 @@ BEGIN
        OR target.completed_at IS NOT NULL
     THEN RAISE EXCEPTION 'Destino não é a primeira saída planejada do próximo dia de trabalho'; END IF;
   END IF;
-  SELECT limit_cents INTO limit_cents FROM private.driver_cargo_limits
-    WHERE driver_id=source.driver_id;
+  SELECT limits.limit_cents INTO cap_value FROM private.driver_cargo_limits limits
+    WHERE limits.driver_id=source.driver_id;
   SELECT coalesce(sum(amount),0)*100 INTO selected_cents FROM (
     SELECT max(invoice_amount) amount FROM public.deliveries
     WHERE id=ANY(p_ids) AND invoice_amount IS NOT NULL
@@ -209,9 +209,9 @@ BEGIN
        WHERE r.driver_id=source.driver_id AND r.planned_date=destination_date
          AND r.departure_id IS NULL),'count',cardinality(p_ids),
     'selected_cents',selected_cents::text,'existing_cents',existing_cents::text,
-    'projected_cents',projected_cents::text,'limit_cents',limit_cents::text,
-    'balance_cents',CASE WHEN limit_cents IS NULL THEN NULL ELSE (limit_cents-projected_cents)::text END,
-    'capacity_ok',limit_cents IS NULL OR projected_cents<=limit_cents
+    'projected_cents',projected_cents::text,'limit_cents',cap_value::text,
+    'balance_cents',CASE WHEN cap_value IS NULL THEN NULL ELSE (cap_value-projected_cents)::text END,
+    'capacity_ok',cap_value IS NULL OR projected_cents<=cap_value
   );
 END $$;
 
