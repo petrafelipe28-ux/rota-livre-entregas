@@ -9,7 +9,7 @@ import {
   CalendarClock,
   Truck,
 } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useId, useRef } from 'react';
 import Image from 'next/image';
 import { statusLabel, type Status } from '@/lib/types';
 import StatusMark from './status-mark';
@@ -51,6 +51,11 @@ export function DeliveryStatus({ status }: { status: Status }) {
     </span>
   );
 }
+const ModalCloseContext = createContext<(() => void) | null>(null);
+export function ModalClose({ children, disabled }: { children: React.ReactNode; disabled?: boolean }) {
+  const close = useContext(ModalCloseContext);
+  return <button type="button" className="btn secondary" onClick={close ?? undefined} disabled={disabled}>{children}</button>;
+}
 export function Modal({
   title,
   children,
@@ -61,31 +66,63 @@ export function Modal({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const closing = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
-    return () => dialog?.close();
+    let nextFrame = 0;
+    const frame = requestAnimationFrame(() => { nextFrame = requestAnimationFrame(() => dialog?.classList.add('is-open')); });
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(nextFrame);
+      if (timer.current) clearTimeout(timer.current);
+      dialog?.close();
+    };
   }, []);
+  function close() {
+    const dialog = ref.current;
+    if (!dialog || closing.current) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      onClose();
+      return;
+    }
+    closing.current = true;
+    dialog.classList.remove('is-open');
+    dialog.classList.add('is-closing');
+    timer.current = setTimeout(() => {
+      onClose();
+      requestAnimationFrame(() => {
+        if (dialog.isConnected) {
+          dialog.classList.remove('is-closing');
+          dialog.classList.add('is-open');
+          closing.current = false;
+        }
+      });
+    }, 150);
+  }
   return (
     <dialog
       ref={ref}
-      className="modal"
-      onCancel={onClose}
+      className="modal t-modal"
+      aria-labelledby={titleId}
+      onCancel={(e) => { e.preventDefault(); close(); }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) close();
       }}
     >
       <div className="modal-head">
-        <h2>{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <button
           className="icon-btn"
           aria-label="Fechar janela"
-          onClick={onClose}
+          onClick={close}
         >
           <X size={20} />
         </button>
       </div>
-      <div className="modal-body">{children}</div>
+      <div className="modal-body"><ModalCloseContext.Provider value={close}>{children}</ModalCloseContext.Provider></div>
     </dialog>
   );
 }
