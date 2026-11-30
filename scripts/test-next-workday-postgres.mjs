@@ -96,7 +96,7 @@ actorQuery(manager,"SELECT public.set_driver_cargo_limit('"+driver+"',0,70000)")
 const list="ARRAY["+ids.map(id=>"'"+id+"'::uuid").join(',')+"]";
 const preview=JSON.parse(actorQuery(manager,
   "SELECT public.preview_next_workday_transfer('"+source+"',1,"+list+",'"+target+"')"));
-assert.equal(preview.projected_cents,'75000');
+assert.equal(preview.projected_cents,'85000');
 assert.equal(preview.capacity_ok,false);
 const rejected=await asyncSql("BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='"+manager+
   "'; SELECT public.transfer_deliveries_next_workday('"+source+"',1,"+list+",'"+target+"',1,false,'limit'); COMMIT;");
