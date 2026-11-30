@@ -74,4 +74,7 @@ export const eventLabel: Record<string, string> = {
   address_verified: 'Endereço conferido',
   delivery_moved_out: 'Entrega transferida para outra rota',
   delivery_moved_in: 'Entrega recebida de outra rota',
+  driver_calendar_saved: 'Agenda de trabalho atualizada',
+  next_workday_moved_out: 'Entrega enviada ao próximo dia de trabalho',
+  next_workday_moved_in: 'Entrega recebida no próximo dia de trabalho',
 };
