@@ -602,7 +602,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           </div>
         </div>
       )}
-      <aside className={'sidebar ' + (menu ? 'is-open' : '')}>
+      <aside id="main-sidebar" className={'sidebar ' + (menu ? 'is-open' : '')}>
         <Logo light full />
         <span className="sidebar-caption">{manager ? 'PAINEL DO GESTOR' : 'PAINEL DO MOTORISTA'}</span>
         <nav aria-label="Navegação principal">
@@ -644,10 +644,16 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           <div className="breadcrumb">
             <button
               className="icon-btn mobile-menu"
-              aria-label="Abrir menu"
-              onClick={() => setMenu(!menu)}
+              type="button"
+              aria-label={menu ? 'Fechar menu' : 'Abrir menu'}
+              aria-expanded={menu}
+              aria-controls="main-sidebar"
+              onClick={() => setMenu((open) => !open)}
             >
-              <Menu size={22} />
+              <span className="t-icon-swap" data-state={menu ? 'b' : 'a'} aria-hidden="true">
+                <span className="t-icon" data-icon="a"><Menu size={22} /></span>
+                <span className="t-icon" data-icon="b"><X size={22} /></span>
+              </span>
             </button>
             <span>Rotas</span>
             <ChevronRight size={14} />

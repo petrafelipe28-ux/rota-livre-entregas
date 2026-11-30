@@ -1,7 +1,6 @@
 'use client';
 import {
   X,
-  LoaderCircle,
   Route as RouteIcon,
   ArrowUpRight,
   CheckCircle2,
@@ -13,6 +12,7 @@ import {
 import { useEffect, useRef } from 'react';
 import Image from 'next/image';
 import { statusLabel, type Status } from '@/lib/types';
+import StatusMark from './status-mark';
 
 export function Logo({ light = false, full = false }: { light?: boolean; full?: boolean }) {
   return (
@@ -92,7 +92,7 @@ export function Modal({
 export function Busy() {
   return (
     <span className="loading">
-      <LoaderCircle size={18} className="spin" /> Aguarde…
+      <StatusMark status="loading" size={18} decorative /> Aguarde…
     </span>
   );
 }
