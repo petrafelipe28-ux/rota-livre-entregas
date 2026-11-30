@@ -18,7 +18,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   Download,
-  RefreshCw,
   Menu,
   X,
   ShieldCheck,
@@ -89,7 +88,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     [busy, setBusy] = useState(false),
     [menu, setMenu] = useState(false);
   const [desktopMenu, setDesktopMenu] = useState(true);
-  const [updatingOverview, setUpdatingOverview] = useState(false);
+  const [updatingData, setUpdatingData] = useState(false);
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   const [toast, setToast] = useState<{
     message: string;
@@ -225,13 +224,13 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       if (currentAuthId.current === authUser.id) setLoading(false);
     }
   }, [authUser, clearOperation]);
-  async function refreshOverview() {
-    if (updatingOverview) return;
-    setUpdatingOverview(true);
+  async function refreshData() {
+    if (updatingData) return;
+    setUpdatingData(true);
     try {
       await refresh();
     } finally {
-      setUpdatingOverview(false);
+      setUpdatingData(false);
     }
   }
   useEffect(() => {
@@ -723,14 +722,15 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             <div className="heading-actions">
               <button
                 className="icon-btn refresh-btn"
-                aria-label="Atualizar dados"
-                title="Atualizar dados"
-                disabled={busy}
+                aria-label={updatingData ? 'Atualizando dados' : 'Atualizar dados'}
+                title={updatingData ? 'Atualizando dados' : 'Atualizar dados'}
+                aria-busy={updatingData}
+                disabled={busy || updatingData}
                 onClick={() => {
-                  if (discardAllowed()) void refresh();
+                  if (discardAllowed()) void refreshData();
                 }}
               >
-                <RefreshCw size={18} />
+                <StatusMark status={updatingData ? 'loading' : 'idle'} size={18} decorative />
               </button>
               {manager && page === 'routes' && (
                 <button className="btn secondary" onClick={() => changePage('departures')}>Saída dos motoristas</button>
@@ -822,7 +822,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   <details className="overview-popover overview-actions"><summary aria-label="Busca e ações da visão geral"><Search size={17}/></summary>
                     <div className="overview-options">
                       <label>Buscar entregas<input type="search" value={search} placeholder="Rota, cliente, pedido ou NF" onChange={e => setSearch(e.target.value)}/></label>
-                      <button className="btn secondary" onClick={() => void refreshOverview()} disabled={busy || updatingOverview} aria-busy={updatingOverview}><StatusMark status={updatingOverview ? 'loading' : 'idle'} size={15} decorative /> {updatingOverview ? 'Atualizando dados…' : 'Atualizar dados'}</button>
+                      <button className="btn secondary" onClick={() => void refreshData()} disabled={busy || updatingData} aria-busy={updatingData}><StatusMark status={updatingData ? 'loading' : 'idle'} size={15} decorative /> {updatingData ? 'Atualizando dados…' : 'Atualizar dados'}</button>
                       <button className="btn primary" onClick={() => openModal('route')}><Plus size={15}/> Nova rota</button>
                     </div>
                   </details>
