@@ -178,7 +178,7 @@ test('001-011, approved 012/013 v2, and next-workday transfer SQL', async (t) =>
         'SELECT pg_get_functiondef($1::regprocedure) definition',[signature],
       )).rows[0]?.definition;
       if (!existing) throw new Error('Missing baseline function: '+signature);
-      const open = existing.match(/\\bAS\\s+(\\$[a-zA-Z0-9_]*\\$)/i)?.[1];
+      const open = existing.match(/AS\s+([$][a-zA-Z0-9_]*[$])/i)?.[1];
       if (!open) throw new Error('No parseable function definition: '+signature);
       const begin = existing.indexOf(open);
       const finish = existing.indexOf(open,begin+open.length);
