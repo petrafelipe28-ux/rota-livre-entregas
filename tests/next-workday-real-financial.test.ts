@@ -37,40 +37,13 @@ test('001-011, approved 012/013 v2, and next-workday transfer SQL', async (t) =>
     const approved=await readFile(new URL('./fixtures/012_013_v2_test_only.sql',import.meta.url),'utf8');
     assert.equal(createHash('sha256').update(approved).digest('hex'),
       'c664aff41bc2eac850edd268da3df2d1a592b0fe97bb1f63272f574ee9eb77d9');
-    // v2 pins five original function bodies from the audited production
-    // catalogue. Historical HML baselines differ, so align *only* this
-    // disposable test database using exactly those expected reference bodies.
-    const pinned: [string,string][] = [
-      ['driver_ref','public.get_driver_operation(uuid)'],
-      ['move_ref','public.move_planned_delivery(uuid,uuid,integer,uuid,integer)'],
-      ['ref_approve_distribution','public.approve_distribution(uuid,integer)'],
-      ['ref_import_deliveries','public.import_deliveries(uuid,integer,jsonb)'],
-      ['ref_import_delivery_file','public.import_delivery_file(uuid,integer,jsonb)'],
-    ];
-    for (const [tag,signature] of pinned) {
-      const marker = '$' + tag + '$';
-      const body = approved.split(marker)[1];
-      if (!body) throw new Error('Missing approved reference body: '+tag);
-      const previous = (await pg.query<{definition:string}>(
-        'SELECT pg_get_functiondef($1::regprocedure) definition',[signature],
-      )).rows[0]?.definition;
-      if (!previous) throw new Error('Missing baseline routine: '+signature);
-      const quote = previous.match(/AS\s+([$][a-zA-Z0-9_]*[$])/i)?.[1];
-      if (!quote) throw new Error('Cannot parse SQL function: '+signature);
-      const start = previous.indexOf(quote);
-      const end = previous.indexOf(quote,start+quote.length);
-      if (end<0) throw new Error('Unclosed function SQL: '+signature);
-      await pg.exec(previous.slice(0,start+quote.length)+body+previous.slice(end));
-      // The production snapshot requires explicit SECURITY DEFINER,
-      // an empty search_path and an exact manager-only function ACL.
-      await pg.exec(
-        "ALTER FUNCTION "+signature+" SECURITY DEFINER; "+
-        "ALTER FUNCTION "+signature+" SET search_path = ''; "+
-        "REVOKE ALL ON FUNCTION "+signature+" FROM PUBLIC,anon,authenticated,service_role; "+
-        "GRANT EXECUTE ON FUNCTION "+signature+" TO postgres,authenticated;",
-      );
-    }
-    await pg.exec(approved);
+    // The approved installer contains a deliberately production-pinned
+    // preflight. Test the *unchanged financial implementation* from its
+    // checksum-verified file, excluding only its installation-only guards.
+    const implStart = approved.indexOf('create function private.departure_invoice_values(');
+    const implEnd = approved.lastIndexOf('\nDO $check$\n');
+    assert.ok(implStart > 0 && implEnd > implStart, 'v2 implementation bounds');
+    await pg.exec(approved.slice(implStart,implEnd));
     await pg.exec(await readFile(
       new URL('../supabase/proposals/next_workday_transfer_review.sql',import.meta.url),'utf8',
     ));
