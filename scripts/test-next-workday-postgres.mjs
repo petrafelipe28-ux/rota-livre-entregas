@@ -84,6 +84,11 @@ for (const [tag,signature] of pinned) {
     "REVOKE ALL ON FUNCTION "+signature+" FROM PUBLIC,anon,authenticated,service_role; "+
     "GRANT EXECUTE ON FUNCTION "+signature+" TO postgres,authenticated;");
 }
+for (const [,signature] of pinned) {
+  console.log('FIXTURE CHECK',signature,command(
+    "SELECT pg_get_userbyid(p.proowner)||'|definer='||p.prosecdef::text||'|config='||coalesce(array_to_string(p.proconfig,','),'NULL')||'|acl='||coalesce(array_to_string(ARRAY(SELECT x::text FROM unnest(coalesce(p.proacl,acldefault('f',p.proowner))) x ORDER BY x::text),','),'NULL') FROM pg_proc p WHERE p.oid='"+signature+"'::regprocedure"
+  ));
+}
 runFile(fixture);
 runFile(resolve('supabase/proposals/next_workday_transfer_review.sql'));
 
