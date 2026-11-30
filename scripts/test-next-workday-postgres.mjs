@@ -91,6 +91,7 @@ for (let i=0;i<3;i++) {
 }
 command("INSERT INTO public.deliveries(route_id,position,customer,address,postal_code,city,state,order_number,invoice_number,invoice_amount,nfe_key) VALUES("+
   "'"+target+"',1,'Cliente destino','Rua Exemplo, 456','01001000','São Paulo','SP','DEST','DEST',100,'')");
+command("UPDATE public.deliveries SET scheduled_date='2026-11-27' WHERE route_id='"+source+"'");
 actorQuery(manager,"SELECT public.save_driver_work_calendar('"+source+"',ARRAY[1,2,3,4,5]::smallint[],'[]'::jsonb)");
 actorQuery(manager,"SELECT public.set_driver_cargo_limit('"+driver+"',0,70000)");
 const list="ARRAY["+ids.map(id=>"'"+id+"'::uuid").join(',')+"]";
@@ -116,5 +117,7 @@ check(one.code===0,'First concurrent transfer failed: '+one.err);
 check(two.code!==0,'Concurrent replay should fail after first commit');
 check(/alterada|Rota alterada/i.test(two.err),'Expected stale-version protection: '+two.err);
 assert.equal(command("SELECT count(*) FROM public.deliveries WHERE id=ANY("+list+") AND route_id='"+target+"'"),'3');
+assert.equal(command("SELECT count(*) FROM public.deliveries WHERE id=ANY("+list+") AND scheduled_date='2026-11-30'"),'3');
+assert.equal(command("SELECT count(*) FROM public.events WHERE kind='next_workday_moved_out' AND data->>'previous_scheduled_date'='2026-11-27'"),'3');
 assert.equal(command("SELECT count(*) FROM public.events WHERE kind IN ('next_workday_moved_in','next_workday_moved_out')"),'6');
 console.log('OK: approved v2 catalogue, NFe dedup, financial rejection/rollback, 3-stop atomic transfer, concurrent replay blocked and audit.');
