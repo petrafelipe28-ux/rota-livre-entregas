@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID, createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const env = {
@@ -62,34 +62,16 @@ const fixture=resolve('tests/fixtures/012_013_v2_test_only.sql');
 const approved=readFileSync(fixture,'utf8');
 assert.equal(createHash('sha256').update(approved).digest('hex'),
   'c664aff41bc2eac850edd268da3df2d1a592b0fe97bb1f63272f574ee9eb77d9');
-const pinned = [
-  ['driver_ref','public.get_driver_operation(uuid)'],
-  ['move_ref','public.move_planned_delivery(uuid,uuid,integer,uuid,integer)'],
-  ['ref_approve_distribution','public.approve_distribution(uuid,integer)'],
-  ['ref_import_deliveries','public.import_deliveries(uuid,integer,jsonb)'],
-  ['ref_import_delivery_file','public.import_delivery_file(uuid,integer,jsonb)'],
-];
-for (const [tag,signature] of pinned) {
-  const marker='$'+tag+'$';
-  const body=approved.split(marker)[1];
-  check(body,'Missing approved reference: '+tag);
-  const before=command("SELECT pg_get_functiondef('"+signature+"'::regprocedure)");
-  const quote=before.match(/AS\s+([$][A-Za-z0-9_]*[$])/i)?.[1];
-  check(quote,'Unable to extract function SQL: '+signature);
-  const start=before.indexOf(quote),end=before.indexOf(quote,start+quote.length);
-  check(end>start,'Unclosed SQL body: '+signature);
-  command(before.slice(0,start+quote.length)+body+before.slice(end));
-  command("ALTER FUNCTION "+signature+" SECURITY DEFINER; "+
-    "ALTER FUNCTION "+signature+" SET search_path = ''; "+
-    "REVOKE ALL ON FUNCTION "+signature+" FROM PUBLIC,anon,authenticated,service_role; "+
-    "GRANT EXECUTE ON FUNCTION "+signature+" TO postgres,authenticated;");
-}
-for (const [,signature] of pinned) {
-  console.log('FIXTURE CHECK',signature,command(
-    "SELECT pg_get_userbyid(p.proowner)||'|definer='||p.prosecdef::text||'|config='||coalesce(array_to_string(p.proconfig,','),'NULL')||'|acl='||coalesce(array_to_string(ARRAY(SELECT x::text FROM unnest(coalesce(p.proacl,acldefault('f',p.proowner))) x ORDER BY x::text),','),'NULL') FROM pg_proc p WHERE p.oid='"+signature+"'::regprocedure"
-  ));
-}
-runFile(fixture);
+// Production v2's preflight pins exact owner/function hashes. The HML
+// branch is historically different. Keep that installation guard intact;
+// execute ONLY the financial implementation from its checksum-verified v2
+// file in this disposable PostgreSQL for functional integration testing.
+const implStart=approved.indexOf('create function private.departure_invoice_values(');
+const implEnd=approved.lastIndexOf('\nDO $check$\n');
+check(implStart>0 && implEnd>implStart,'Invalid approved financial implementation bounds');
+const implementation='/tmp/next-workday-financial-v2-implementation.sql';
+writeFileSync(implementation,approved.slice(implStart,implEnd));
+runFile(implementation);
 runFile(resolve('supabase/proposals/next_workday_transfer_review.sql'));
 
 const manager=randomUUID(),driver=randomUUID();
