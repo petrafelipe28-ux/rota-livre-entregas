@@ -18,7 +18,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   Download,
-  RefreshCw,
   Menu,
   X,
   ShieldCheck,
@@ -45,6 +44,7 @@ import DriverDepartureSummary from './first-departure-summary';
 import DeliveryDepartures from './delivery-departures';
 import DriverOperation, { DriverCards } from './driver-operation';
 import { Logo, Modal, ModalClose, Field, Empty, Busy, DeliveryStatus } from './ui';
+import StatusMark from './react-bits-status-mark/StatusMark';
 const DeliveryMap = dynamic(() => import('./delivery-map'), { ssr: false });
 type Page =
   'overview' | 'routes' | 'departures' | 'import' | 'drivers' | 'vehicles' | 'settings';
@@ -88,6 +88,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     [busy, setBusy] = useState(false),
     [menu, setMenu] = useState(false);
   const [desktopMenu, setDesktopMenu] = useState(true);
+  const [updatingData, setUpdatingData] = useState(false);
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   const [toast, setToast] = useState<{
     message: string;
@@ -223,6 +224,15 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       if (currentAuthId.current === authUser.id) setLoading(false);
     }
   }, [authUser, clearOperation]);
+  async function refreshData() {
+    if (updatingData) return;
+    setUpdatingData(true);
+    try {
+      await refresh();
+    } finally {
+      setUpdatingData(false);
+    }
+  }
   useEffect(() => {
     if (!authUser) return;
     const timer = window.setTimeout(() => void refresh(), 0);
@@ -712,14 +722,15 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             <div className="heading-actions">
               <button
                 className="icon-btn refresh-btn"
-                aria-label="Atualizar dados"
-                title="Atualizar dados"
-                disabled={busy}
+                aria-label={updatingData ? 'Atualizando dados' : 'Atualizar dados'}
+                title={updatingData ? 'Atualizando dados' : 'Atualizar dados'}
+                aria-busy={updatingData}
+                disabled={busy || updatingData}
                 onClick={() => {
-                  if (discardAllowed()) void refresh();
+                  if (discardAllowed()) void refreshData();
                 }}
               >
-                <RefreshCw size={18} />
+                <span aria-hidden="true"><StatusMark status={updatingData ? 'running' : 'pending'} size={18} /></span>
               </button>
               {manager && page === 'routes' && (
                 <button className="btn secondary" onClick={() => changePage('departures')}>Saída dos motoristas</button>
@@ -811,7 +822,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   <details className="overview-popover overview-actions"><summary aria-label="Busca e ações da visão geral"><Search size={17}/></summary>
                     <div className="overview-options">
                       <label>Buscar entregas<input type="search" value={search} placeholder="Rota, cliente, pedido ou NF" onChange={e => setSearch(e.target.value)}/></label>
-                      <button className="btn secondary" onClick={() => void refresh()} disabled={busy}><RefreshCw size={15}/> Atualizar dados</button>
+                      <button className="btn secondary" onClick={() => void refreshData()} disabled={busy || updatingData} aria-busy={updatingData}><span aria-hidden="true"><StatusMark status={updatingData ? 'running' : 'pending'} size={15} /></span> {updatingData ? 'Atualizando dados…' : 'Atualizar dados'}</button>
                       <button className="btn primary" onClick={() => openModal('route')}><Plus size={15}/> Nova rota</button>
                     </div>
                   </details>
