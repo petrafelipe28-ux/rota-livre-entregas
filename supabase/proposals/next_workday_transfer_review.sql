@@ -245,6 +245,7 @@ DECLARE
   operation_id uuid := gen_random_uuid();
   stop record;
   moved integer := 0;
+  previous_schedule jsonb;
 BEGIN
   IF NOT public.is_manager() THEN RAISE EXCEPTION 'Acesso exclusivo do gestor' USING ERRCODE='42501'; END IF;
   IF p_reason NOT IN ('limit','operational','manager') OR p_reason IS NULL
@@ -280,13 +281,16 @@ BEGIN
   -- Source route, destination route and all deliveries are stable while
   -- this lock is held. Keep this batch in one PostgreSQL transaction.
   PERFORM id FROM public.deliveries WHERE id=ANY(p_ids) ORDER BY id FOR UPDATE;
+  SELECT coalesce(jsonb_object_agg(d.id::text, to_jsonb(d.scheduled_date)),'{}'::jsonb)
+    INTO previous_schedule
+    FROM public.deliveries d WHERE d.id=ANY(p_ids) AND d.route_id=p_source;
   SELECT coalesce(max(position),0) INTO next_pos FROM public.deliveries WHERE route_id=target.id;
   WITH ordered AS (
     SELECT d.id, row_number() OVER(ORDER BY d.position,d.id) AS rn
     FROM public.deliveries d WHERE d.id=ANY(p_ids) AND d.route_id=p_source
   )
   UPDATE public.deliveries d SET route_id=target.id,
-      position=next_pos+o.rn, updated_at=now()
+      position=next_pos+o.rn, scheduled_date=destination_date, updated_at=now()
     FROM ordered o WHERE d.id=o.id;
   GET DIAGNOSTICS moved = ROW_COUNT;
   IF moved IS DISTINCT FROM cardinality(p_ids)
@@ -302,10 +306,12 @@ BEGIN
     INSERT INTO public.events(route_id,delivery_id,actor_id,kind,data) VALUES
       (source.id,stop.id,auth.uid(),'next_workday_moved_out',
         jsonb_build_object('operation',operation_id,'target',target.id,
-          'source_date',source.planned_date,'destination_date',destination_date,'reason',p_reason)),
+          'source_date',source.planned_date,'destination_date',destination_date,
+          'previous_scheduled_date',previous_schedule->(stop.id::text),'reason',p_reason)),
       (target.id,stop.id,auth.uid(),'next_workday_moved_in',
         jsonb_build_object('operation',operation_id,'source',source.id,
-          'source_date',source.planned_date,'destination_date',destination_date,'reason',p_reason));
+          'source_date',source.planned_date,'destination_date',destination_date,
+          'previous_scheduled_date',previous_schedule->(stop.id::text),'reason',p_reason));
   END LOOP;
   RETURN jsonb_build_object('operation',operation_id,'count',moved,
     'source',source.id,'target',target.id,'destination_date',destination_date);
