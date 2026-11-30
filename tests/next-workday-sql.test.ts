@@ -27,7 +27,7 @@ test('next-workday SQL proposal in an isolated PGlite database', async (t) => {
       await pg.exec(await readFile(new URL('../supabase/migrations/'+path,import.meta.url),'utf8'));
     await pg.exec([
       'alter table public.routes add column departure_id uuid;',
-      'create table public.delivery_departures(id uuid primary key default gen_random_uuid(),driver_id uuid,planned_date date,number integer);',
+      'create table public.delivery_departures(id uuid primary key default gen_random_uuid(),driver_id uuid,planned_date date,number integer,released_at timestamptz);',
       'create table private.driver_cargo_limits(driver_id uuid primary key,limit_cents bigint);',
       'create function private.departure_invoice_values(p_driver uuid,p_date date,p_wave uuid) returns table(invoice_key text,amount numeric)',
       "language sql stable security definer set search_path='' as $$",
