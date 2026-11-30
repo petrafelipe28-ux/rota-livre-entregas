@@ -69,17 +69,17 @@ test('001-011, approved 012/013 v2, and next-workday transfer SQL', async (t) =>
     await pg.query(
       "insert into public.deliveries(route_id,position,customer,address,postal_code,city,state,order_number,invoice_number,invoice_amount,nfe_key) "+
       "values($1,1,'Cliente destino','Rua Exemplo, 456','01001000','São Paulo','SP','DEST','DEST',100,$2)",
-      [target,key]);
+      [target,'']);
     await as(manager,
       "select public.save_driver_work_calendar($1::uuid,ARRAY[1,2,3,4,5]::smallint[],'[]'::jsonb)",
       [source]);
-    await t.test('financial preview shares NFe between origin and destination',async()=>{
+    await t.test('financial preview includes distinct source and destination NFe',async()=>{
       const p=(await as<{v:{projected_cents:string;existing_cents:string;selected_cents:string}}>(
         manager,'select public.preview_next_workday_transfer($1::uuid,1,$2::uuid[],$3::uuid) v',
         [source,ids,target])).rows[0].v;
       assert.equal(p.existing_cents,'10000');
       assert.equal(p.selected_cents,'75000');
-      assert.equal(p.projected_cents,'75000');
+      assert.equal(p.projected_cents,'85000');
     });
     await t.test('batch commits 3 deliveries and 6 audit events',async()=>{
       const p=(await as<{v:{count:number;target:string}}>(manager,
