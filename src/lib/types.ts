@@ -128,4 +128,7 @@ export const eventLabel: Record<string, string> = {
   departure_received: 'Entrega incluída na saída',
   departure_released: 'Saída liberada pelo gestor',
   departure_sequence_saved: 'Sequência da saída salva',
+  driver_calendar_saved: 'Agenda de trabalho atualizada',
+  next_workday_moved_out: 'Entrega movida para próximo dia de trabalho',
+  next_workday_moved_in: 'Entrega recebida no próximo dia de trabalho',
 };
