@@ -110,9 +110,9 @@ test('next-workday SQL proposal in an isolated PGlite database', async (t) => {
       await as(manager,
         'select public.save_driver_work_calendar($1::uuid,$2::smallint[],$3::jsonb)',
         [source,[1,2,3,4,5],JSON.stringify([{date:'2026-11-30',working:false,reason:'feriado'}])]);
-      const next=(await pg.query<{day:string}>(
-        "select private.next_driver_workday($1::uuid,'2026-11-27'::date)::text day",
-        [driver])).rows[0].day;
+      const next=(await pg.query<{work_date:string}>(
+        "select private.next_driver_workday($1::uuid,'2026-11-27'::date)::text AS work_date",
+        [driver])).rows[0].work_date;
       assert.equal(next,'2026-12-01');
     });
   }finally{await pg.close();}
