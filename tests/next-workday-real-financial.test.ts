@@ -61,6 +61,14 @@ test('001-011, approved 012/013 v2, and next-workday transfer SQL', async (t) =>
       const end = previous.indexOf(quote,start+quote.length);
       if (end<0) throw new Error('Unclosed function SQL: '+signature);
       await pg.exec(previous.slice(0,start+quote.length)+body+previous.slice(end));
+      // The production snapshot requires explicit SECURITY DEFINER,
+      // an empty search_path and an exact manager-only function ACL.
+      await pg.exec(
+        "ALTER FUNCTION "+signature+" SECURITY DEFINER; "+
+        "ALTER FUNCTION "+signature+" SET search_path = ''; "+
+        "REVOKE ALL ON FUNCTION "+signature+" FROM PUBLIC,anon,authenticated,service_role; "+
+        "GRANT EXECUTE ON FUNCTION "+signature+" TO postgres,authenticated;",
+      );
     }
     await pg.exec(approved);
     await pg.exec(await readFile(
