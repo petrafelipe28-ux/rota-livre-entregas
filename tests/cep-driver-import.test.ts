@@ -1,0 +1,88 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Workbook } from 'exceljs';
+import { parseFile } from '../src/lib/imports';
+import {
+  cepDriverCsv,
+  cepDriverTemplateCsv,
+  reviewCepDriverRows,
+  suggestCepDriverMapping,
+} from '../src/lib/cep-driver-import';
+
+const drivers = [
+  { id: 'ana-id', name: 'Ana Lima', role: 'driver' as const, active: true },
+  { id: 'joao-id', name: 'João Silva', role: 'driver' as const, active: true },
+  { id: 'inactive-id', name: 'Pedro Souza', role: 'driver' as const, active: false },
+  { id: 'mgr-id', name: 'Marina Silva', role: 'manager' as const, active: true },
+];
+
+test('two-column CSV imports CEP and driver without any delivery details', async () => {
+  const file = new File(['CEP;Nome do Motorista\n01001-000;ana lima\n01310930;Joao Silva\n'],
+    'rotas-simplificadas.csv');
+  const rows = await parseFile(file);
+  const mapping = suggestCepDriverMapping(Object.keys(rows[0]));
+  assert.deepEqual(mapping, { cep: 'CEP', driver: 'Nome do Motorista' });
+  const review = reviewCepDriverRows(rows, mapping, drivers);
+  assert.equal(review.length, 2);
+  assert.deepEqual(review.map((r) => r.cep), ['01001000', '01310930']);
+  assert.deepEqual(review.map((r) => r.driverId), ['ana-id', 'joao-id']);
+  assert.ok(review.every((r) => r.errors.length === 0));
+  assert.ok(cepDriverCsv(review).includes('"01001000";"Ana Lima"'));
+});
+
+test('XLSX can read just CEP and motorista without order/customer/address', async () => {
+  const book = new Workbook();
+  const sheet = book.addWorksheet('Planejamento');
+  sheet.addRow(['CEP', 'Motorista']);
+  sheet.addRow(['06093-000', 'Ana Lima']);
+  const file = new File([await book.xlsx.writeBuffer()], 'planejamento.xlsx');
+  const rows = await parseFile(file);
+  const preview = reviewCepDriverRows(rows, suggestCepDriverMapping(Object.keys(rows[0])), drivers);
+  assert.equal(preview.length, 1);
+  assert.equal(preview[0].cep, '06093000');
+  assert.equal(preview[0].driverId, 'ana-id');
+  assert.equal(preview[0].errors.length, 0);
+});
+
+test('leading-zero CEP loss is rejected instead of guessing', () => {
+  const preview = reviewCepDriverRows(
+    [{ CEP: '1001000', Motorista: 'Ana Lima' }],
+    { cep: 'CEP', driver: 'Motorista' }, drivers);
+  assert.match(preview[0].errors.join(' '), /8 dígitos/);
+  assert.throws(() => cepDriverCsv(preview), /Corrija/);
+});
+
+test('unknown, inactive and manager profiles cannot be used as drivers', () => {
+  const preview = reviewCepDriverRows(
+    [{ CEP: '01001000', Motorista: 'Inexistente' },
+      { CEP: '01001000', Motorista: 'Pedro Souza' },
+      { CEP: '01001000', Motorista: 'Marina Silva' }],
+    { cep: 'CEP', driver: 'Motorista' }, drivers);
+  assert.ok(preview.every((r) => !r.driverId && /não encontrado/.test(r.errors.join(' '))));
+});
+
+test('ambiguous driver names require manual account correction', () => {
+  const preview = reviewCepDriverRows(
+    [{ CEP: '01001000', Motorista: 'Ana Lima' }],
+    { cep: 'CEP', driver: 'Motorista' },
+    [...drivers, { id: 'ana-id-2', name: 'Ána Lima', role: 'driver', active: true }]);
+  assert.match(preview[0].errors.join(' '), /mesmo nome/);
+});
+
+test('CSV export escapes formula-like names and model contains only two columns', () => {
+  assert.equal(cepDriverTemplateCsv, '\uFEFFCEP;Motorista\n');
+  const rows = reviewCepDriverRows(
+    [{ CEP: '01001000', Motorista: '=Motorista' }],
+    { cep: 'CEP', driver: 'Motorista' },
+    [{ id: 'safe-id', name: '=Motorista', role: 'driver', active: true }]);
+  assert.ok(cepDriverCsv(rows).includes('"\u0027=Motorista"'));
+});
+
+test('row limit and missing mappings are rejected', () => {
+  assert.throws(() => reviewCepDriverRows(
+    Array.from({ length: 1001 }, () => ({ CEP: '01001000', Motorista: 'Ana Lima' })),
+    { cep: 'CEP', driver: 'Motorista' }, drivers), /1.000/);
+  const preview = reviewCepDriverRows([{ X: '01001000', Y: 'Ana Lima' }],
+    { cep: '', driver: '' }, drivers);
+  assert.match(preview[0].errors.join(' '), /Associe/);
+});
