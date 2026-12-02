@@ -67,7 +67,10 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
   }, []);
 
   useEffect(() => {
-    if (!demo) void refreshHistory();
+    if (!demo) {
+      // Start network reading asynchronously; never synchronously update React state in an effect.
+      void Promise.resolve().then(() => refreshHistory());
+    }
   }, [demo, refreshHistory]);
 
   async function savePlan() {
