@@ -7,6 +7,14 @@ import { Busy, Modal } from './ui';
 type ExceptionDay = { date: string; working: boolean; kind?: 'off' | 'holiday' | 'working'; reason: string };
 type CalendarResult = { version: number; weekdays: number[]; exceptions: ExceptionDay[] };
 type Target = { id: string; name: string; version: number };
+type FirstDeparturePreview = {
+  source: string;
+  driver: string;
+  source_date: string;
+  destination_date: string;
+  can_create: boolean;
+  existing: Array<{ id: string; name: string; state: string; released: boolean }>;
+};
 type Preview = {
   source: string; source_version: number; driver: string;
   source_date: string; destination_date: string;
@@ -23,15 +31,19 @@ const currency = (cents: string | number | null) =>
       .format(Number(cents) / 100);
 
 export default function NextWorkdayTransfer({
-  route, items, onRefresh, notify, disabled = false,
+  route, items, onRefresh, notify, disabled = false, createOnly = false,
 }: {
   route: Route;
   items: Delivery[];
   onRefresh: () => Promise<void>;
   notify: (message: string, error?: boolean) => void;
   disabled?: boolean;
+  createOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [createMode, setCreateMode] = useState(false);
+  const [firstPreview, setFirstPreview] = useState<FirstDeparturePreview | null>(null);
+  const [confirmCreate, setConfirmCreate] = useState(false);
   const [ids, setIds] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [selectedTarget, setSelectedTarget] = useState('');
@@ -56,6 +68,9 @@ export default function NextWorkdayTransfer({
 
   function reset() {
     setOpen(false);
+    setCreateMode(false);
+    setFirstPreview(null);
+    setConfirmCreate(false);
     setIds([]);
     setPreview(null);
     setSelectedTarget('');
@@ -69,6 +84,54 @@ export default function NextWorkdayTransfer({
     setPreview(null);
     setConfirmed(false);
   }
+  async function requestFirstDeparturePreview() {
+    setBusy(true);
+    setError('');
+    setFirstPreview(null);
+    setConfirmCreate(false);
+    try {
+      const result = await rpc('preview_next_workday_first_departure', {
+        p_source: route.id,
+        p_source_version: route.version,
+      }) as FirstDeparturePreview;
+      setFirstPreview(result);
+    } catch (problem) {
+      setError((problem as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createFirstDeparture() {
+    if (!firstPreview?.can_create || !confirmCreate || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await rpc('create_next_workday_first_departure', {
+        p_source: route.id,
+        p_source_version: route.version,
+        p_expected_date: firstPreview.destination_date,
+      }) as { target: string; destination_date: string };
+      reset();
+      notify('1ª saída criada para ' + result.destination_date + '. Abra a nova rota para organizar entregas.');
+      await onRefresh();
+    } catch (problem) {
+      setFirstPreview(null);
+      setConfirmCreate(false);
+      setError((problem as Error).message + ' Consulte novamente a data antes de criar.');
+      await onRefresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openCreateModal() {
+    reset();
+    setCreateMode(true);
+    setOpen(true);
+    void requestFirstDeparturePreview();
+  }
+
   async function loadCalendar() {
     setError('');
     setBusy(true);
@@ -174,14 +237,24 @@ export default function NextWorkdayTransfer({
 
   return (
     <>
-      <button className="btn secondary" disabled={disabled || !canSelect}
-        onClick={() => { reset(); setOpen(true); }}>
-        Mover para a 1ª saída do próximo dia de trabalho
+      <button className="btn primary" type="button" disabled={disabled}
+        onClick={openCreateModal}>
+        Criar 1ª saída do próximo dia de trabalho
       </button>
+      {!createOnly && (
+        <button className="btn secondary" type="button" disabled={disabled || !canSelect}
+          onClick={() => { reset(); setOpen(true); }}>
+          Mover entregas para o próximo dia de trabalho
+        </button>
+      )}
       {open && (
-        <Modal title="Transferir para o próximo dia de trabalho"
+        <Modal title={createMode ? 'Criar a 1ª saída do próximo dia' : 'Transferir para o próximo dia de trabalho'}
           onClose={() => { if (!busy) reset(); }}>
-          <p className="muted">Somente gestor. Mesmo motorista, próxima data de trabalho e primeira saída ainda não liberada.</p>
+          <p className="muted">
+            {createMode
+              ? 'Crie uma rota vazia e planejada para o próximo dia de trabalho do mesmo motorista, sem movimentar entregas ou valores financeiros.'
+              : 'Somente gestor. Mesmo motorista, próxima data de trabalho e primeira saída ainda não liberada.'}
+          </p>
           <p><strong>Origem:</strong> {route.name} · {route.planned_date}</p>
           {error && <p className="notice error" role="alert">{error}</p>}
           {editingCalendar ? (
@@ -249,6 +322,49 @@ export default function NextWorkdayTransfer({
                   {busy ? <Busy /> : 'Salvar agenda'}
                 </button>
               </div>
+            </section>
+          ) : createMode ? (
+            <section className="next-day-create-panel">
+              <div className="actions">
+                <button type="button" className="btn secondary" disabled={busy}
+                  onClick={() => void loadCalendar()}>Configurar agenda do motorista</button>
+                <button type="button" className="btn secondary" disabled={busy}
+                  onClick={() => void requestFirstDeparturePreview()}>
+                  Consultar data do próximo dia
+                </button>
+              </div>
+              {busy && <p role="status">Conferindo a próxima data de trabalho…</p>}
+              {firstPreview && (
+                <>
+                  <p><strong>Data de destino:</strong> {firstPreview.destination_date}</p>
+                  <p><strong>Saída:</strong> 1ª saída do motorista, inicialmente vazia e não liberada.</p>
+                  {firstPreview.can_create ? (
+                    <>
+                      <p>Não existe outra primeira saída nessa data. Você pode criar a rota.</p>
+                      <label className="next-day-confirm">
+                        <input type="checkbox" checked={confirmCreate}
+                          onChange={(event) => setConfirmCreate(event.target.checked)} />
+                        {' '}Confirmo a criação da 1ª saída para esta data e este motorista.
+                      </label>
+                      <div className="actions">
+                        <button type="button" className="btn secondary" disabled={busy} onClick={reset}>
+                          Cancelar
+                        </button>
+                        <button type="button" className="btn primary"
+                          disabled={busy || !confirmCreate} onClick={() => void createFirstDeparture()}>
+                          {busy ? <Busy /> : 'Confirmar e criar 1ª saída'}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="notice info" role="status">
+                      A primeira saída deste motorista já existe nessa data:
+                      {' '}{firstPreview.existing.map((r) => r.name).join(', ')}.
+                      Nenhuma rota duplicada será criada.
+                    </p>
+                  )}
+                </>
+              )}
             </section>
           ) : (
             <>
