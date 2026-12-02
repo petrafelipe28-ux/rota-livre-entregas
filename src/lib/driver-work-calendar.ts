@@ -3,6 +3,7 @@
 export type WorkdayException = {
   date: string;
   working: boolean;
+  kind?: 'off' | 'holiday' | 'working';
   reason: string;
 };
 export type DriverWorkCalendar = {
