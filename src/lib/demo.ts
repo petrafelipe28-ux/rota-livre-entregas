@@ -429,15 +429,25 @@ export class DemoStore {
     this.persist();
   }
   rpc(name: string, a: Record<string, unknown>): unknown {
+    // Guarulhos uses a separate, strictly fictitious localStorage sandbox.
+    // Only the next-workday planning operations may write to it; legacy
+    // operational editing remains read-only and never reaches Supabase.
+    const pilotPlanning = this.pilot && [
+      'save_driver_work_calendar',
+      'create_next_workday_first_departure',
+      'transfer_deliveries_next_workday',
+    ].includes(name);
     const pilotMove = this.pilot && name === 'move_delivery_to_next_departure';
     if (pilotMove && navigator.onLine === false) throw new Error(offlineDepartureMessage);
-    const savedOperations = pilotMove && this.storage?.getItem(pilotOperations);
+    const savedOperations = (pilotMove || pilotPlanning) && this.storage?.getItem(pilotOperations);
     if (savedOperations) this.state = { ...this.readGuarulhosOperations(), actor: this.state.actor };
     const previous = structuredClone(this.state);
     try {
       const result = this.mutate(name, a);
-      if (pilotMove) this.storage?.setItem(pilotOperations, JSON.stringify(this.state));
-      else if (!this.pilot) this.persist();
+      if (pilotMove || pilotPlanning) {
+        this.storage?.setItem(pilotOperations, JSON.stringify(this.state));
+        this.persist();
+      } else if (!this.pilot) this.persist();
       return result;
     } catch (error) {
       this.state = previous;
@@ -488,7 +498,11 @@ export class DemoStore {
       this.reviewDeparture({ p_request: id, p_version: 1, p_approve: true }, true);
       return id;
     }
-    this.ensureDemoWritable();
+    if (!(this.pilot && [
+      'save_driver_work_calendar',
+      'create_next_workday_first_departure',
+      'transfer_deliveries_next_workday',
+    ].includes(name))) this.ensureDemoWritable();
     if (name === 'save_departure_order') return this.saveDepartureOrder(a);
     if (name === 'set_driver_cargo_limit') return this.setDriverCargoLimit(a);
     if (name === 'request_delivery_departure') return this.requestDeparture(a);
