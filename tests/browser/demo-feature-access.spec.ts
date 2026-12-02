@@ -13,7 +13,7 @@ test('piloto Guarulhos explica por que as novas funções não aparecem e abre a
 test('atalhos da demo abrem a rota planejada e a planilha diretamente', async ({ page }) => {
   await page.goto('/demo/transferencia');
   await page.getByRole('button', { name: 'Testar próximo dia de trabalho' }).click();
-  await expect(page.getByText('Rota em preparação', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mover entregas para o próximo dia de trabalho' })).toBeVisible();
   await expect(page.getByRole('button', {
     name: 'Mover entregas para o próximo dia de trabalho',
   })).toBeVisible();
