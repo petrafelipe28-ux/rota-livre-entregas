@@ -354,7 +354,7 @@ REVOKE ALL ON FUNCTION public.get_driver_work_calendar(uuid),
   public.transfer_deliveries_next_workday(uuid,integer,uuid[],uuid,integer,boolean,text)
   FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.get_driver_work_calendar(uuid),
-  public.save_driver_work_calendar(uuid,smallint[],jsonb),
+  public.save_driver_work_calendar(uuid,smallint[],jsonb,integer),
   public.preview_next_workday_transfer(uuid,integer,uuid[],uuid),
   public.transfer_deliveries_next_workday(uuid,integer,uuid[],uuid,integer,boolean,text)
   TO authenticated;
