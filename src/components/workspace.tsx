@@ -1,5 +1,5 @@
 'use client';
-import { pilotGuide } from '@/lib/guarulhos-pilot';
+import { isGuarulhosPilot, pilotGuide } from '@/lib/guarulhos-pilot';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import {
@@ -680,6 +680,46 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           </div>
         </header>
         <main className="main-content" data-page={page}>
+          {demo && manager && (
+            <section className="panel demo-feature-access" aria-label="Acessar funcionalidades novas">
+              <div className="demo-feature-heading">
+                <div>
+                  <strong>Novidades para testar</strong>
+                  <p>
+                    {isGuarulhosPilot()
+                      ? 'Você está no piloto de Guarulhos, somente para consulta. Abra a demonstração funcional para ver os novos botões.'
+                      : 'Esta é a demonstração funcional. Escolha abaixo o que deseja testar com dados fictícios.'}
+                  </p>
+                </div>
+                {isGuarulhosPilot() ? (
+                  <a className="btn primary" href="/demo/transferencia">
+                    Abrir transferência e importação
+                  </a>
+                ) : (
+                  <div className="actions">
+                    <button type="button" className="btn primary"
+                      disabled={!routes.some((r) => r.state === 'planned' && !r.released)}
+                      onClick={() => {
+                        const draft = routes.find((r) => r.state === 'planned' && !r.released);
+                        if (draft) changePage('routes', draft.id);
+                      }}>
+                      Testar próximo dia de trabalho
+                    </button>
+                    <button type="button" className="btn secondary"
+                      onClick={() => changePage('import')}>
+                      Testar importação CEP + motorista
+                    </button>
+                  </div>
+                )}
+              </div>
+              {!isGuarulhosPilot() && (
+                <p className="muted">
+                  O primeiro botão abre diretamente a rota planejada com a ação de transferência
+                  ao lado de Histórico; o segundo abre a planilha de duas colunas.
+                </p>
+              )}
+            </section>
+          )}
           {!online && (
             <div className="notice warning" role="alert">
               <WifiOff size={18} />
