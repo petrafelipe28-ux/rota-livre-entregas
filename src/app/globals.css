@@ -4144,3 +4144,43 @@ border-top: none;
   {
   display: none;
   } 
+/* Clear entry points for preview-only features (not production navigation). */
+.demo-feature-access {
+  margin-bottom: 18px;
+  padding: 18px 22px;
+  border: 1px solid var(--line);
+}
+.demo-feature-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.demo-feature-heading strong {
+  font-size: 17px;
+}
+.demo-feature-heading p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  max-width: 720px;
+}
+.demo-feature-access > .muted {
+  display: block;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+.demo-feature-heading .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 760px) {
+  .demo-feature-access {
+    padding: 16px;
+  }
+  .demo-feature-heading .actions,
+  .demo-feature-heading .actions .btn {
+    width: 100%;
+  }
+}
