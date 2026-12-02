@@ -4144,3 +4144,115 @@ border-top: none;
   {
   display: none;
   } 
+/* Clear entry points for preview-only features (not production navigation). */
+.demo-feature-access {
+  margin-bottom: 18px;
+  padding: 18px 22px;
+  border: 1px solid var(--line);
+}
+.demo-feature-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.demo-feature-heading strong {
+  font-size: 17px;
+}
+.demo-feature-heading p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  max-width: 720px;
+}
+.demo-feature-access > .muted {
+  display: block;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+.demo-feature-heading .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 760px) {
+  .demo-feature-access {
+    padding: 16px;
+  }
+  .demo-feature-heading .actions,
+  .demo-feature-heading .actions .btn {
+    width: 100%;
+  }
+}
+
+
+/* Accessible first-departure creation and simplified import */
+.next-day-driver-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0 22px;
+  padding: 18px;
+  background: #fff9ed;
+  border: 2px solid #cfa64a;
+  border-radius: 12px;
+}
+.next-day-driver-action > span {
+  font-size: 15px;
+  line-height: 1.5;
+  color: #482237;
+}
+.next-day-driver-action .btn,
+.demo-feature-access .btn,
+.route-summary-actions .btn:has(+ .next-day-create-panel) {
+  min-height: 48px;
+  font-size: 15px;
+  white-space: normal;
+  text-align: center;
+}
+.next-day-driver-action .notice { width: 100%; }
+.next-day-create-panel {
+  display: grid;
+  gap: 15px;
+  line-height: 1.6;
+}
+.next-day-create-panel p,
+.next-day-create-panel label {
+  font-size: 16px;
+  color: #432436;
+}
+.next-day-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: #fff9ed;
+  border: 1px solid #cfac65;
+}
+.next-day-confirm input { width: 20px; height: 20px; flex: 0 0 20px; }
+.next-day-create-panel .btn { min-height: 46px; font-size: 15px; white-space: normal; }
+.import-page .section-heading p,
+.import-page .upload-zone p { font-size: 16px; line-height: 1.6; color: #432436; }
+.import-page .upload-zone small { font-size: 14px; line-height: 1.6; color: #513f4c; }
+.import-page .upload-zone { padding: 30px 22px; gap: 8px; border-color: #987c4b; background: #fffaf0; }
+.import-page .upload-zone h3 { font-size: 25px; line-height: 1.3; }
+.import-page .notice { font-size: 15px; line-height: 1.6; }
+.import-page .notice.error { color: #872834; border-color: #bb6771; background: #fff0f1; }
+.import-page .btn { font-size: 15px; min-height: 48px; white-space: normal; }
+.import-page .preview-stats { font-size: 15px; }
+.import-page table { font-size: 14px; }
+.import-page thead, .import-page td small { font-size: 13px; }
+.import-page .file-summary strong { font-size: 16px; }
+.import-page .file-summary small { font-size: 14px; }
+.import-page :is(button, select, input):focus-visible {
+  outline: 3px solid #b68029;
+  outline-offset: 3px;
+}
+@media (max-width: 760px) {
+  .next-day-driver-action { padding: 14px; }
+  .next-day-driver-action .btn { width: 100%; }
+  .demo-feature-access .btn { width: 100%; }
+  .import-page .upload-zone { padding: 25px 15px; }
+}

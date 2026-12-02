@@ -26,7 +26,8 @@ import { displayBrl } from '@/lib/delivery-display';
 import { downloadDeliveryFile } from '@/lib/delivery-export';
 import type { Route, Profile } from '@/lib/types';
 import { Field as FormField, Busy, Empty, Modal } from './ui';
-export default function ImportPanel({
+import CepDriverImport from './cep-driver-import';
+function FullImportPanel({
   routes,
   drivers,
   onDone,
@@ -543,6 +544,25 @@ export default function ImportPanel({
           text="Uma rota planejada e um motorista cadastrado são necessários para receber as entregas."
         />
       )}
+    </div>
+  );
+}
+
+export default function ImportPanel(props: Parameters<typeof FullImportPanel>[0]) {
+  const [simple, setSimple] = useState(true);
+  return (
+    <div>
+      <div className="actions" role="group" aria-label="Formato de importação">
+        <button type="button" className={simple ? 'btn primary' : 'btn secondary'}
+          aria-pressed={simple} onClick={() => setSimple(true)}>
+          Somente CEP e motorista
+        </button>
+        <button type="button" className={!simple ? 'btn primary' : 'btn secondary'}
+          aria-pressed={!simple} onClick={() => setSimple(false)}>
+          Importação completa de entregas
+        </button>
+      </div>
+      {simple ? <CepDriverImport drivers={props.drivers} /> : <FullImportPanel {...props} />}
     </div>
   );
 }

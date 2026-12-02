@@ -9,6 +9,7 @@ import {
   type DriverOperationResponse,
 } from '@/lib/driver-operation';
 import { verifiedDeliveryCoordinates } from '@/lib/driver-routes';
+import NextWorkdayTransfer from './next-workday-transfer';
 import { rpc } from '@/lib/supabase';
 import type { Delivery, DriverOperationData, Profile, Route } from '@/lib/types';
 import DeliveryInformation from './delivery-information';
@@ -104,6 +105,7 @@ export default function DriverOperation({ driver, routes, deliveries, date, acti
   const [limitForm, setLimitForm] = useState<{ version: number; value: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [firstDepartureNotice, setFirstDepartureNotice] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const sourceRoutes = operation?.routes ?? routes;
   const driverRoutes = useMemo(() => sourceRoutes.filter((route) => route.driver_id === driver.id && (!date || route.planned_date === date)), [sourceRoutes, driver.id, date]);
@@ -117,6 +119,8 @@ export default function DriverOperation({ driver, routes, deliveries, date, acti
     group.sequenceSource && visibleToDriver.has(delivery.id) ? { ...delivery, position: index + 1 } : delivery) ?? [], [group, visibleToDriver]);
   const detail = displayed.find((delivery) => delivery.id === selected);
   const selectedRoute = detail && driverRoutes.find((route) => route.id === detail.route_id);
+  const sourceForNextDay = driverRoutes.find((route) => route.state === 'planned' && !route.released)
+    ?? driverRoutes[0];
   useEffect(() => { if (active) heading.current?.focus(); }, [active]);
   useEffect(() => {
     if (!active) return;
@@ -185,6 +189,15 @@ export default function DriverOperation({ driver, routes, deliveries, date, acti
           </Field>}
         </div>
       </div>
+      {sourceForNextDay && (
+        <div className="next-day-driver-action">
+          <NextWorkdayTransfer route={sourceForNextDay}
+            items={deliveries.filter((delivery) => delivery.route_id === sourceForNextDay.id)}
+            onRefresh={refresh} notify={setFirstDepartureNotice} createOnly />
+          <span>A nova rota será a primeira saída planejada do próximo dia de trabalho.</span>
+          {firstDepartureNotice && <p role="status" className="notice success">{firstDepartureNotice}</p>}
+        </div>
+      )}
       {loadError ? <div className="notice warning" role="alert">{loadError} <button type="button" className="text-btn" onClick={() => setReload((value) => value + 1)}>Tentar novamente</button></div>
         : !operation ? <Busy /> : <>
           <DriverDepartureSummary routes={operation.routes} deliveries={operation.deliveries} departures={operation.departures}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DemoStore, seedDemo } from '../src/lib/demo';
+import type { Route } from '../src/lib/types';
 
 function seededStore() {
   const initial = seedDemo();
@@ -124,4 +125,61 @@ test('manager calendar revisions prevent stale saves and preserve ISO weekday va
     p_exceptions: [], p_expected_version: 1,
   });
   assert.equal(getCalendar().version, 2);
+});
+
+
+test('demo can create a first departure on next workday without deliveries', () => {
+  const demo = new DemoStore({ getItem: () => JSON.stringify(seedDemo()), setItem: () => {} });
+  const source = demo.select('routes').find((r) => r.id === 'demo-route-draft') as Route;
+  const before = demo.select('routes').length;
+  const review = demo.rpc('preview_next_workday_first_departure', {
+    p_source: source.id, p_source_version: source.version,
+  }) as { can_create: boolean; destination_date: string; existing: unknown[] };
+  assert.equal(review.can_create, true);
+  assert.equal(review.existing.length, 0);
+  const created = demo.rpc('create_next_workday_first_departure', {
+    p_source: source.id, p_source_version: source.version,
+    p_expected_date: review.destination_date,
+  }) as { target: string; destination_date: string };
+  assert.equal(created.destination_date, review.destination_date);
+  assert.equal(demo.select('routes').length, before + 1);
+  const target = demo.select('routes').find((r) => r.id === created.target)!;
+  assert.equal(target.driver_id, source.driver_id);
+  assert.equal(target.departure_id ?? null, null);
+  assert.equal(target.planned_date, review.destination_date);
+  assert.equal(target.released, false);
+  assert.equal(target.state, 'planned');
+  assert.equal(demo.select('deliveries').filter((d) => d.route_id === target.id).length, 0);
+  assert.equal(demo.select('events').filter((e) =>
+    e.kind === 'next_workday_first_departure_created' && e.route_id === target.id).length, 1);
+  const after = demo.rpc('preview_next_workday_first_departure', {
+    p_source: source.id, p_source_version: source.version,
+  }) as { can_create: boolean; existing: Array<{id:string}> };
+  assert.equal(after.can_create, false);
+  assert.equal(after.existing[0].id, created.target);
+  assert.throws(() => demo.rpc('create_next_workday_first_departure', {
+    p_source: source.id, p_source_version: source.version,
+    p_expected_date: review.destination_date,
+  }), /já existe/i);
+  assert.equal(demo.select('routes').length, before + 1);
+});
+
+test('first departure creation rejects wrong date, stale source and driver role', () => {
+  const demo = new DemoStore({ getItem: () => JSON.stringify(seedDemo()), setItem: () => {} });
+  const source = demo.select('routes').find((r) => r.id === 'demo-route-draft') as Route;
+  assert.throws(() => demo.rpc('create_next_workday_first_departure', {
+    p_source: source.id, p_source_version: source.version,
+    p_expected_date: '2030-01-01',
+  }), /agenda foi alterada/i);
+  assert.throws(() => demo.rpc('preview_next_workday_first_departure', {
+    p_source: source.id, p_source_version: source.version + 1,
+  }), /Rota alterada/);
+  demo.choose(source.driver_id);
+  assert.throws(() => demo.rpc('preview_next_workday_first_departure', {
+    p_source: source.id, p_source_version: source.version,
+  }), /gestor/i);
+  assert.throws(() => demo.rpc('create_next_workday_first_departure', {
+    p_source: source.id, p_source_version: source.version,
+    p_expected_date: '2030-01-01',
+  }), /gestor/i);
 });

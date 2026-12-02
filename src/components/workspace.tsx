@@ -1,5 +1,5 @@
 'use client';
-import { pilotGuide } from '@/lib/guarulhos-pilot';
+import { isGuarulhosPilot, pilotGuide } from '@/lib/guarulhos-pilot';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import {
@@ -40,6 +40,7 @@ import { operationDrivers } from '@/lib/driver-operation';
 import { buildDepartureGroups, departureLabel, departureMapItems, routeOriginLabels } from '@/lib/delivery-departures';
 import Auth from './auth';
 import RoutePanel from './route-panel';
+import NextWorkdayTransfer from './next-workday-transfer';
 import DeliveryOperations from './delivery-operations';
 import DriverDepartureSummary from './first-departure-summary';
 import DeliveryDepartures from './delivery-departures';
@@ -456,6 +457,12 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     );
   const manager = profile.role === 'manager',
     driverCount = drivers.filter((d) => d.role === 'driver' && d.active).length;
+  const demoNextWorkdaySource = demo && manager
+    ? (routes.find((r) =>
+        r.id === (isGuarulhosPilot() ? 'demo-guarulhos-route-2' : 'demo-route-draft')
+        && r.state === 'planned' && !r.released)
+      ?? routes.find((r) => r.state === 'planned' && !r.released) ?? routes[0])
+    : undefined;
   const names: Record<Page, string> = {
     overview: 'Visão geral',
     routes: manager ? 'Rotas de entrega' : 'Minhas entregas',
@@ -680,6 +687,41 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           </div>
         </header>
         <main className="main-content" data-page={page}>
+          {demo && manager && (
+            <section className="panel demo-feature-access" aria-label="Acessar funcionalidades novas">
+              <div className="demo-feature-heading">
+                <div>
+                  <strong>Novidades para testar</strong>
+                  <p>
+                    Demonstração de Guarulhos com dados fictícios. Crie a primeira saída
+                    do próximo dia, transfira entregas e importe CEP + motorista aqui mesmo.
+                  </p>
+                </div>
+                <div className="actions">
+                    {demoNextWorkdaySource && (
+                      <NextWorkdayTransfer route={demoNextWorkdaySource}
+                        items={deliveries.filter((d) => d.route_id === demoNextWorkdaySource.id)}
+                        onRefresh={refresh} notify={notify} createOnly />
+                    )}
+                    <button type="button" className="btn secondary"
+                      disabled={!demoNextWorkdaySource}
+                      onClick={() => {
+                        if (demoNextWorkdaySource) changePage('routes', demoNextWorkdaySource.id);
+                      }}>
+                      Transferir entregas para o próximo dia
+                    </button>
+                    <button type="button" className="btn secondary"
+                      onClick={() => changePage('import')}>
+                      Testar importação CEP + motorista
+                    </button>
+                </div>
+              </div>
+              <p className="muted">
+                As operações desta demonstração ficam apenas neste navegador,
+                sem criar entregas reais ou modificar o Supabase.
+              </p>
+            </section>
+          )}
           {!online && (
             <div className="notice warning" role="alert">
               <WifiOff size={18} />

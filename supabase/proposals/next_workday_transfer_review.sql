@@ -356,16 +356,104 @@ BEGIN
     'source',source.id,'target',target.id,'destination_date',destination_date);
 END $$;
 
+-- A separate manager action: create the FIRST planned departure of the next
+-- working day without requiring any delivery to be moved. It cannot silently
+-- create a duplicate or override an existing first departure.
+CREATE FUNCTION public.preview_next_workday_first_departure(
+  p_source uuid,p_source_version integer
+) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE
+  source public.routes;
+  target_date date;
+  existing_routes jsonb;
+  exists_first boolean;
+BEGIN
+  IF NOT public.is_manager() THEN
+    RAISE EXCEPTION 'Acesso exclusivo do gestor' USING ERRCODE='42501';
+  END IF;
+  SELECT * INTO source FROM public.routes WHERE id=p_source;
+  IF source.id IS NULL THEN RAISE EXCEPTION 'Rota de referência inexistente'; END IF;
+  IF source.version IS DISTINCT FROM p_source_version THEN
+    RAISE EXCEPTION 'Rota alterada. Recarregue antes de continuar' USING ERRCODE='40001';
+  END IF;
+  target_date := private.next_driver_workday(source.driver_id,source.planned_date);
+  IF target_date IS NULL THEN RAISE EXCEPTION 'Configure a agenda do motorista antes de criar a saída'; END IF;
+  SELECT EXISTS(
+    SELECT 1 FROM public.routes r
+    WHERE r.driver_id=source.driver_id AND r.planned_date=target_date
+      AND r.departure_id IS NULL
+  ) INTO exists_first;
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id',r.id,'name',r.name,'state',r.state,'released',r.released) ORDER BY r.name),'[]'::jsonb)
+    INTO existing_routes FROM public.routes r
+    WHERE r.driver_id=source.driver_id AND r.planned_date=target_date
+      AND r.departure_id IS NULL;
+  RETURN jsonb_build_object(
+    'source',source.id,'driver',source.driver_id,
+    'source_date',source.planned_date,'destination_date',target_date,
+    'can_create',NOT exists_first,'existing',existing_routes
+  );
+END $$;
+
+CREATE FUNCTION public.create_next_workday_first_departure(
+  p_source uuid,p_source_version integer,p_expected_date date
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE
+  source public.routes;
+  target public.routes;
+  target_date date;
+BEGIN
+  IF NOT public.is_manager() THEN
+    RAISE EXCEPTION 'Acesso exclusivo do gestor' USING ERRCODE='42501';
+  END IF;
+  IF p_expected_date IS NULL THEN
+    RAISE EXCEPTION 'Consulte a data de destino antes de confirmar';
+  END IF;
+  -- Keep the financial/route lock order, serialize other creates for the
+  -- same driver/day and recheck the calendar after acquiring it.
+  PERFORM pg_advisory_xact_lock(20261118,5);
+  SELECT * INTO source FROM public.routes WHERE id=p_source FOR UPDATE;
+  IF source.id IS NULL THEN RAISE EXCEPTION 'Rota de referência inexistente'; END IF;
+  IF source.version IS DISTINCT FROM p_source_version THEN
+    RAISE EXCEPTION 'Rota alterada. Recarregue antes de continuar' USING ERRCODE='40001';
+  END IF;
+  target_date := private.next_driver_workday(source.driver_id,source.planned_date);
+  IF target_date IS NULL OR target_date IS DISTINCT FROM p_expected_date THEN
+    RAISE EXCEPTION 'A agenda foi alterada. Consulte novamente a data de destino'
+      USING ERRCODE='40001';
+  END IF;
+  IF EXISTS(
+    SELECT 1 FROM public.routes r
+    WHERE r.driver_id=source.driver_id AND r.planned_date=target_date
+      AND r.departure_id IS NULL
+  ) THEN
+    RAISE EXCEPTION 'A 1ª saída deste motorista já existe nesta data; abra a rota existente';
+  END IF;
+  INSERT INTO public.routes(name,region,planned_date,driver_id,vehicle_id)
+    VALUES(left(source.name||' - próximo dia',150),source.region,target_date,
+      source.driver_id,source.vehicle_id) RETURNING * INTO target;
+  INSERT INTO public.events(route_id,actor_id,kind,data)
+    VALUES(target.id,auth.uid(),'next_workday_first_departure_created',
+      jsonb_build_object('source',source.id,'source_date',source.planned_date,
+        'destination_date',target_date,'driver',source.driver_id));
+  RETURN jsonb_build_object(
+    'target',target.id,'destination_date',target_date,'source',source.id);
+END $$;
+
 REVOKE ALL ON FUNCTION private.next_driver_workday(uuid,date),
   private.next_workday_transfer_check(uuid,integer,uuid[],uuid)
   FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.get_driver_work_calendar(uuid),
   public.save_driver_work_calendar(uuid,smallint[],jsonb,integer),
+  public.preview_next_workday_first_departure(uuid,integer),
+  public.create_next_workday_first_departure(uuid,integer,date),
   public.preview_next_workday_transfer(uuid,integer,uuid[],uuid),
   public.transfer_deliveries_next_workday(uuid,integer,uuid[],uuid,integer,boolean,text)
   FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.get_driver_work_calendar(uuid),
   public.save_driver_work_calendar(uuid,smallint[],jsonb,integer),
+  public.preview_next_workday_first_departure(uuid,integer),
+  public.create_next_workday_first_departure(uuid,integer,date),
   public.preview_next_workday_transfer(uuid,integer,uuid[],uuid),
   public.transfer_deliveries_next_workday(uuid,integer,uuid[],uuid,integer,boolean,text)
   TO authenticated;
