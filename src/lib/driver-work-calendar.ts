@@ -6,6 +6,7 @@ export type WorkdayException = {
   reason: string;
 };
 export type DriverWorkCalendar = {
+  version?: number; // 0 means no saved calendar; manager edits use optimistic revision.
   weekdays: number[]; // ISO: Monday=1 ... Sunday=7.
   exceptions: WorkdayException[];
 };
