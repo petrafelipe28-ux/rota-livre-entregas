@@ -1,0 +1,37 @@
+.auth-page { min-height: 100vh; display:grid; grid-template-columns: 1fr 1fr; background:#fbf7f1; }
+.auth-story { min-height:100vh; position:relative; overflow:hidden; background:#590d26 url('/auth-route-map.svg') center bottom / cover no-repeat; padding:clamp(36px,7vw,90px); }
+.auth-story:before { display:none; }
+.auth-topography { position:absolute; inset:0; pointer-events:none; opacity:.3; }
+@media (prefers-reduced-motion: reduce) { .auth-topography { display:none; } }
+.auth-brand { position:relative; z-index:1; max-width:360px; }
+.auth-brand img { width:240px; max-width:100%; height:auto; display:block; }
+.auth-brand-rule { display:block; width:135px; height:2px; margin:40px 0 28px; background:linear-gradient(to right,#dfb158 65%,#8d592e 65%); }
+.auth-product { display:flex; align-items:center; gap:14px; color:#fff; font-size:clamp(40px,5vw,60px); line-height:1; }
+.auth-product svg { color:#d9aa56; width:54px; height:54px; stroke-width:1.6; }
+.auth-product-caption { display:block; color:#fff; letter-spacing:.3em; font-size:11px; margin:12px 0 0 68px; }
+.auth-form { display:flex; align-items:center; justify-content:center; padding:60px clamp(28px,6vw,90px); background:#fbf7f1; }
+.login-box { width:100%; max-width:430px; }
+.login-box h2 { color:#590d26; font-size:clamp(30px,3vw,42px); line-height:1.1; letter-spacing:-.035em; margin:0 0 8px; }
+.login-box > .muted { font-size:18px; margin:0 0 36px; }
+.login-box form { display:grid; gap:18px; }
+.login-box form input { min-height:48px; border-radius:8px; background:transparent; }
+.login-box form > .btn { width:100%; margin-top:8px; border-radius:8px; background:#590d26; justify-content:center; }
+.login-help { text-align:center; color:#590d26; font-size:13px; margin:20px 0; }
+.auth-registration-info { display:flex; gap:18px; align-items:center; padding:18px; border-top:1px solid #ded1c7; background:#f8efe2; border-radius:10px; color:#590d26; }
+.auth-registration-info > svg { flex:none; }
+.auth-registration-info strong { display:block; }
+.auth-registration-info p { color:#645955; font-size:13px; margin:5px 0 0; }
+.auth-mobile-logo { display:none; }
+@media(max-width:760px) {
+ .auth-page { display:block; background:#fbf7f1; }
+ .auth-story { display:block; min-height:280px; height:34vh; max-height:360px; padding:35px 28px; background-position:center 58%; }
+ .auth-brand { margin:auto; text-align:center; }
+ .auth-brand img { width:150px; margin:auto; }
+ .auth-brand-rule { width:90px; margin:18px auto; }
+ .auth-product { justify-content:center; font-size:34px; gap:9px; }
+ .auth-product svg { width:35px; height:35px; }
+ .auth-product-caption { font-size:8px; margin:7px 0 0; }
+ .auth-form { position:relative; margin-top:-22px; border-radius:24px 24px 0 0; min-height:calc(66vh + 22px); padding:36px 24px 48px; align-items:flex-start; }
+ .login-box h2 { text-align:center; font-size:28px; }
+ .login-box > .muted { text-align:center; font-size:16px; margin-bottom:28px; }
+}

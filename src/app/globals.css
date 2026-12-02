@@ -1042,6 +1042,36 @@ code {
   font-size: 11px;
   color: var(--muted);
 }
+/* Icon swap: https://github.com/Jakubantalik/transitions.dev/blob/main/skills/transitions-dev/09-icon-swap.md */
+:is(.mobile-menu, .desktop-menu) .t-icon-swap {
+  --icon-swap-dur: 250ms;
+  --icon-swap-blur: 2px;
+  --icon-swap-start-scale: 0.25;
+  --icon-swap-ease: ease-in-out;
+  position: relative;
+  display: inline-grid;
+}
+:is(.mobile-menu, .desktop-menu) .t-icon-swap .t-icon {
+  grid-area: 1 / 1;
+  transition: opacity var(--icon-swap-dur) var(--icon-swap-ease),
+    filter var(--icon-swap-dur) var(--icon-swap-ease),
+    transform var(--icon-swap-dur) var(--icon-swap-ease);
+}
+:is(.mobile-menu, .desktop-menu) .t-icon-swap[data-state="a"] .t-icon[data-icon="a"],
+:is(.mobile-menu, .desktop-menu) .t-icon-swap[data-state="b"] .t-icon[data-icon="b"] {
+  opacity: 1;
+  filter: blur(0);
+  transform: scale(1);
+}
+:is(.mobile-menu, .desktop-menu) .t-icon-swap[data-state="a"] .t-icon[data-icon="b"],
+:is(.mobile-menu, .desktop-menu) .t-icon-swap[data-state="b"] .t-icon[data-icon="a"] {
+  opacity: 0;
+  filter: blur(var(--icon-swap-blur));
+  transform: scale(var(--icon-swap-start-scale));
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.mobile-menu, .desktop-menu) .t-icon-swap .t-icon { transition: none !important; }
+}
 .breadcrumb strong {
   font-weight: 500;
   color: var(--ink);
@@ -2361,6 +2391,28 @@ td .text-error {
   background: #0d2e32a1;
   backdrop-filter: blur(4px);
 }
+/* Modal open/close, adapted from transitions.dev for the native dialog. */
+.modal.t-modal {
+  --modal-open-dur: 250ms;
+  --modal-close-dur: 150ms;
+  --modal-scale: .96;
+  --modal-scale-close: .96;
+  --modal-ease: cubic-bezier(.22, 1, .36, 1);
+  transform-origin: center;
+  transform: scale(var(--modal-scale));
+  opacity: 0;
+  transition: transform var(--modal-open-dur) var(--modal-ease), opacity var(--modal-open-dur) var(--modal-ease);
+}
+.modal.t-modal.is-open { transform: scale(1); opacity: 1; }
+.modal.t-modal.is-closing {
+  transform: scale(var(--modal-scale-close));
+  opacity: 0;
+  pointer-events: none;
+  transition: transform var(--modal-close-dur) var(--modal-ease), opacity var(--modal-close-dur) var(--modal-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal.t-modal { transition: none; }
+}
 .modal-head {
   padding: 20px 24px;
   border-bottom: 1px solid var(--line);
@@ -2777,6 +2829,7 @@ td .text-error {
   }
   .sidebar.is-open {
     transform: translateX(0);
+    z-index: 1102;
   }
   .sidebar .logo {
     font-size: 28px;
@@ -2817,6 +2870,20 @@ td .text-error {
   .mobile-menu {
     display: inline-flex;
     margin-left: -7px;
+  }
+  .mobile-menu[aria-expanded="true"] {
+    position: fixed;
+    top: 12px;
+    left: 252px;
+    z-index: 1101;
+    margin: 0;
+    background: #fff;
+  }
+  .demo-shell .mobile-menu[aria-expanded="true"] {
+    top: calc(var(--demo-bar-height) + 12px);
+  }
+  .topbar:has(.mobile-menu[aria-expanded="true"]) {
+    z-index: 1101;
   }
   .breadcrumb {
     gap: 8px;
@@ -4112,9 +4179,27 @@ td .text-error {
 .overview-limit { display:grid; align-self:stretch; border-top:1px solid var(--line); padding-top:6px; margin-top:3px; color:var(--muted); }
 .main-content[data-page="overview"] .dashboard-map .map-canvas { height:clamp(380px,52vh,660px); }
 @media (min-width:761px) {
+  .app-shell { --desktop-sidebar-width: 230px; }
+  .desktop-menu {
+    display: inline-flex;
+    position: fixed;
+    top: calc(var(--demo-bar-height, 0px) + 16px);
+    left: calc(var(--desktop-sidebar-width) + 8px);
+    z-index: 951;
+    background: white;
+  }
+  .desktop-collapsed .sidebar { display: none; }
+  .desktop-collapsed .app-main { width: 100%; margin-left: 0; }
+  .desktop-collapsed .desktop-menu { left: 8px; }
+  .topbar .breadcrumb { padding-left: 40px; }
+  .main-content[data-page="overview"] .overview-heading { padding-left: 40px; }
   .app-main:has(main[data-page="overview"]) > .topbar { display:none; }
   .main-content[data-page="overview"] { padding:clamp(25px,3.3vw,54px) clamp(16px,1.8vw,34px) 0; }
 }
+@media (min-width: 1600px) { .app-shell { --desktop-sidebar-width: 255px; } }
+@media (min-width: 1001px) and (max-width: 1200px) { .app-shell { --desktop-sidebar-width: 205px; } }
+@media (min-width: 761px) and (max-width: 1000px) { .app-shell { --desktop-sidebar-width: 185px; } }
+@media (max-width: 760px) { .desktop-menu { display: none; } }
 @media (max-width:900px) {
   .overview-heading { align-items:flex-start; gap:12px; }
   .main-content[data-page="overview"] .financial-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }

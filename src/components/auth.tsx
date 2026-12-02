@@ -1,11 +1,12 @@
 'use client';
 import { pilotPage } from '@/lib/guarulhos-pilot';
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   ArrowRight,
-  MapPinned,
   ShieldCheck,
-  Route,
+  Truck,
+  UsersRound,
   Eye,
   EyeOff,
   CheckCircle2,
@@ -14,6 +15,8 @@ import {
 import { db, configured } from '@/lib/supabase';
 import { demoStore, DEMO_MANAGER } from '@/lib/demo';
 import { Logo, Field, Busy } from './ui';
+import './auth-redesign.css';
+const Topography = dynamic(() => import('./react-bits-topography/Topography'), { ssr: false });
 export default function Auth({ demo = false }: { demo?: boolean }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -41,46 +44,18 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
   return (
     <div className="auth-page">
       <section className="auth-story">
-        <Logo light full />
-        <div className="story-content">
-          <span className="eyebrow light">
-            <span className="dot lime" /> MAIS LIBERDADE EM CADA ENTREGA
-          </span>
-          <h1>
-            Seu caminho.
-            <br />
-            Suas escolhas.
-            <br />
-            <em>Suas entregas.</em>
-          </h1>
-          <p>
-            Uma operação conectada, da primeira nota fiscal à última parada. Com
-            o motorista no controle do percurso.
-          </p>
-          <div className="story-route" aria-hidden="true">
-            <span className="route-node">1</span>
-            <i />
-            <span className="route-node current">2</span>
-            <i />
-            <span className="route-node">3</span>
-            <i />
-            <span className="route-node">4</span>
-          </div>
-          <div className="story-features">
-            <span>
-              <MapPinned size={19} /> Escolha cada parada
-            </span>
-            <span>
-              <Route size={19} /> Reorganize seu percurso
-            </span>
-            <span>
-              <ShieldCheck size={19} /> Dados protegidos
-            </span>
-          </div>
+        <div className="auth-topography" aria-hidden="true">
+          <Topography color="#d5a15e" lineCount={20} lineWidth={1} speed={0.08} morph={0.05}
+            glow={0.15} depthOfField={0.2} fog={0.4} mouseInteraction={false} intro={false} dpr={1} />
         </div>
-        <small className="auth-footer">
-          ROTAS <span>O próximo destino é você quem escolhe.</span>
-        </small>
+        <div className="auth-brand">
+          {/* A marca existente é compartilhada com o restante do sistema. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/grupo-petra-acesso.svg" alt="Grupo Petra" />
+          <span className="auth-brand-rule" />
+          <div className="auth-product"><Truck aria-hidden="true" /><strong>Rotas</strong></div>
+          <span className="auth-product-caption">SOFTWARE LOGÍSTICO</span>
+        </div>
       </section>
       <section className="auth-form">
         <div className="auth-mobile-logo">
@@ -114,13 +89,9 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
             </>
           ) : configured() ? (
             <>
-              <span className="eyebrow">BEM-VINDO À SUA OPERAÇÃO</span>
-              <h2>
-                Vamos colocar
-                <br />o dia em movimento.
-              </h2>
+              <h2>Bem-vindo ao Rotas</h2>
               <p className="muted">
-                Entre com a conta fornecida pelo seu gestor.
+                Entre para continuar
               </p>
               <form onSubmit={login}>
                 <Field label="E-mail">
@@ -166,16 +137,13 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
                     <Busy />
                   ) : (
                     <>
-                      Entrar na minha conta <ArrowRight size={19} />
+                      Entrar
                     </>
                   )}
                 </button>
               </form>
-              <p className="login-help">
-                Precisa de acesso ou esqueceu sua senha?
-                <br />
-                Entre em contato com o gestor da operação.
-              </p>
+              <p className="login-help">Esqueceu sua senha? Entre em contato com o gestor.</p>
+              <div className="auth-registration-info"><UsersRound size={26} aria-hidden="true" /><div><strong>Cadastrar motorista ou gestor</strong><p>Solicite seu acesso ao gestor da operação.</p></div></div>
             </>
           ) : (
             <>

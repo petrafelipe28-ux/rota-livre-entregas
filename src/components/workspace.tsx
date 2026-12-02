@@ -18,7 +18,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   Download,
-  RefreshCw,
   Menu,
   X,
   ShieldCheck,
@@ -45,7 +44,8 @@ import DeliveryOperations from './delivery-operations';
 import DriverDepartureSummary from './first-departure-summary';
 import DeliveryDepartures from './delivery-departures';
 import DriverOperation, { DriverCards } from './driver-operation';
-import { Logo, Modal, Field, Empty, Busy, DeliveryStatus } from './ui';
+import { Logo, Modal, ModalClose, Field, Empty, Busy, DeliveryStatus } from './ui';
+import StatusMark from './react-bits-status-mark/StatusMark';
 const DeliveryMap = dynamic(() => import('./delivery-map'), { ssr: false });
 type Page =
   'overview' | 'routes' | 'departures' | 'import' | 'drivers' | 'vehicles' | 'settings';
@@ -88,6 +88,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     [loadError, setLoadError] = useState(''),
     [busy, setBusy] = useState(false),
     [menu, setMenu] = useState(false);
+  const [desktopMenu, setDesktopMenu] = useState(true);
+  const [updatingData, setUpdatingData] = useState(false);
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   const [toast, setToast] = useState<{
     message: string;
@@ -223,6 +225,15 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       if (currentAuthId.current === authUser.id) setLoading(false);
     }
   }, [authUser, clearOperation]);
+  async function refreshData() {
+    if (updatingData) return;
+    setUpdatingData(true);
+    try {
+      await refresh();
+    } finally {
+      setUpdatingData(false);
+    }
+  }
   useEffect(() => {
     if (!authUser) return;
     const timer = window.setTimeout(() => void refresh(), 0);
@@ -545,7 +556,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   const reviewingDriverRoute = page === 'routes' && !manager && driverMapKey !== null;
   const reviewingOperation = page === 'routes' && manager && !!(operationDriver || selected);
   return (
-    <div className={'app-shell ' + (demo ? 'demo-shell' : '')}>
+    <div className={'app-shell ' + (demo ? 'demo-shell ' : '') + (!desktopMenu ? 'desktop-collapsed' : '')}>
       {demo && (
         <div
           className="demo-toolbar"
@@ -609,7 +620,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           </div>
         </div>
       )}
-      <aside className={'sidebar ' + (menu ? 'is-open' : '')}>
+      <aside id="main-sidebar" className={'sidebar ' + (menu ? 'is-open' : '')}>
         <Logo light full />
         <span className="sidebar-caption">{manager ? 'PAINEL DO GESTOR' : 'PAINEL DO MOTORISTA'}</span>
         <nav aria-label="Navegação principal">
@@ -639,6 +650,15 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
 
         </div>
       </aside>
+      <button type="button" className="icon-btn desktop-menu"
+        aria-label={desktopMenu ? 'Fechar menu' : 'Abrir menu'}
+        aria-expanded={desktopMenu} aria-controls="main-sidebar"
+        onClick={() => setDesktopMenu((open) => !open)}>
+        <span className="t-icon-swap" data-state={desktopMenu ? 'b' : 'a'} aria-hidden="true">
+          <span className="t-icon" data-icon="a"><Menu size={22} /></span>
+          <span className="t-icon" data-icon="b"><X size={22} /></span>
+        </span>
+      </button>
       {menu && (
         <button
           className="sidebar-backdrop"
@@ -651,10 +671,16 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           <div className="breadcrumb">
             <button
               className="icon-btn mobile-menu"
-              aria-label="Abrir menu"
-              onClick={() => setMenu(!menu)}
+              type="button"
+              aria-label={menu ? 'Fechar menu' : 'Abrir menu'}
+              aria-expanded={menu}
+              aria-controls="main-sidebar"
+              onClick={() => setMenu((open) => !open)}
             >
-              <Menu size={22} />
+              <span className="t-icon-swap" data-state={menu ? 'b' : 'a'} aria-hidden="true">
+                <span className="t-icon" data-icon="a"><Menu size={22} /></span>
+                <span className="t-icon" data-icon="b"><X size={22} /></span>
+              </span>
             </button>
             <span>Rotas</span>
             <ChevronRight size={14} />
@@ -738,14 +764,15 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
             <div className="heading-actions">
               <button
                 className="icon-btn refresh-btn"
-                aria-label="Atualizar dados"
-                title="Atualizar dados"
-                disabled={busy}
+                aria-label={updatingData ? 'Atualizando dados' : 'Atualizar dados'}
+                title={updatingData ? 'Atualizando dados' : 'Atualizar dados'}
+                aria-busy={updatingData}
+                disabled={busy || updatingData}
                 onClick={() => {
-                  if (discardAllowed()) void refresh();
+                  if (discardAllowed()) void refreshData();
                 }}
               >
-                <RefreshCw size={18} />
+                <span aria-hidden="true"><StatusMark status={updatingData ? 'running' : 'pending'} size={18} /></span>
               </button>
               {manager && page === 'routes' && (
                 <button className="btn secondary" onClick={() => changePage('departures')}>Saída dos motoristas</button>
@@ -837,7 +864,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   <details className="overview-popover overview-actions"><summary aria-label="Busca e ações da visão geral"><Search size={17}/></summary>
                     <div className="overview-options">
                       <label>Buscar entregas<input type="search" value={search} placeholder="Rota, cliente, pedido ou NF" onChange={e => setSearch(e.target.value)}/></label>
-                      <button className="btn secondary" onClick={() => void refresh()} disabled={busy}><RefreshCw size={15}/> Atualizar dados</button>
+                      <button className="btn secondary" onClick={() => void refreshData()} disabled={busy || updatingData} aria-busy={updatingData}><span aria-hidden="true"><StatusMark status={updatingData ? 'running' : 'pending'} size={15} /></span> {updatingData ? 'Atualizando dados…' : 'Atualizar dados'}</button>
                       <button className="btn primary" onClick={() => openModal('route')}><Plus size={15}/> Nova rota</button>
                     </div>
                   </details>
@@ -1421,14 +1448,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               </Field>
             )}
             <div className="actions">
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={() => setModal(null)}
-                disabled={busy}
-              >
-                Cancelar
-              </button>
+              <ModalClose disabled={busy}>Cancelar</ModalClose>
               <button
                 className="btn primary"
                 disabled={busy || (modal === 'route' && !driverCount)}
