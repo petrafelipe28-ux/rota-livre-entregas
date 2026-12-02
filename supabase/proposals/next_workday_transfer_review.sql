@@ -12,13 +12,23 @@ BEGIN
      OR to_regclass('public.delivery_departures') IS NULL
      OR to_regclass('public.events') IS NULL
      OR to_regprocedure('private.lock_departure_financial_write()') IS NULL
+     OR to_regprocedure('private.guard_invoice_edit_capacity()') IS NULL
   THEN RAISE EXCEPTION 'Missing financial 012/013 prerequisites'; END IF;
+  -- Do not silently replace the earlier local calendar draft. Its weekday
+  -- numbering uses Sunday=0; this proposal uses ISO Monday=1..Sunday=7.
+  IF to_regclass('private.driver_work_calendars') IS NOT NULL
+     OR to_regclass('private.driver_work_calendar_days') IS NOT NULL THEN
+    RAISE EXCEPTION 'Legacy draft calendar found. Review data mapping; do not install a second calendar';
+  END IF;
   IF to_regclass('private.driver_work_schedules') IS NOT NULL
      OR to_regclass('private.driver_work_exceptions') IS NOT NULL
      OR to_regprocedure('public.transfer_deliveries_next_workday(uuid,integer,uuid[],uuid,integer,boolean,text)') IS NOT NULL
   THEN RAISE EXCEPTION 'Work-calendar or transfer objects already exist; review catalogue first'; END IF;
 END $preflight$;
 
+-- Canonical calendar: ISO weekdays 1=Monday ... 7=Sunday.
+-- The discarded local draft used extract(dow) (0=Sunday ... 6=Saturday).
+-- Never install both schemas; see docs/CALENDARIO_CONCILIACAO.md.
 CREATE TABLE private.driver_work_schedules (
   driver_id uuid PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
   iso_weekdays smallint[] NOT NULL,
