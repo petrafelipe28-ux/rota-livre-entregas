@@ -103,16 +103,17 @@ test('manager calendar revisions prevent stale saves and preserve ISO weekday va
   const demo = seededStore();
   const getCalendar = () => demo.rpc('get_driver_work_calendar', {
     p_driver: 'demo-driver-ana',
-  }) as { version: number; weekdays: number[]; exceptions: unknown[] };
+  }) as { version: number; weekdays: number[]; exceptions: Array<{ kind?: string }> };
   assert.equal(getCalendar().version, 0);
   demo.rpc('save_driver_work_calendar', {
     p_route: 'demo-route-draft',
     p_weekdays: [7],
-    p_exceptions: [{ date: '2026-12-06', working: true, reason: 'Plantão' }],
+    p_exceptions: [{ date: '2026-12-06', kind: 'working', working: true, reason: 'Plantão' }],
     p_expected_version: 0,
   });
   assert.equal(getCalendar().version, 1);
   assert.deepEqual(getCalendar().weekdays, [7]);
+  assert.equal(getCalendar().exceptions[0]?.kind, 'working');
   assert.throws(() => demo.rpc('save_driver_work_calendar', {
     p_route: 'demo-route-draft', p_weekdays: [1],
     p_exceptions: [], p_expected_version: 0,
