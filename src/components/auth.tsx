@@ -8,8 +8,6 @@ import {
   UsersRound,
   Eye,
   EyeOff,
-  CheckCircle2,
-  Database,
 } from 'lucide-react';
 import { db, configured } from '@/lib/supabase';
 import { demoStore, DEMO_MANAGER } from '@/lib/demo';
@@ -25,6 +23,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
     setError('');
     const form = new FormData(e.currentTarget);
     try {
+      if (!configured()) throw new Error('O serviço de acesso está indisponível. Entre em contato com o gestor.');
       const { error } = await db().auth.signInWithPassword({
         email: String(form.get('email')),
         password: String(form.get('password')),
@@ -45,7 +44,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
         <div className="auth-brand">
           {/* A marca existente é compartilhada com o restante do sistema. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/grupo-petra.png" alt="Grupo Petra" />
+          <img src="/grupo-petra-acesso.svg" alt="Grupo Petra" />
           <span className="auth-brand-rule" />
           <div className="auth-product"><Truck aria-hidden="true" /><strong>Rotas</strong></div>
           <span className="auth-product-caption">SOFTWARE LOGÍSTICO</span>
@@ -81,7 +80,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
                 <a href="/">Voltar ao acesso real</a>
               </div>
             </>
-          ) : configured() ? (
+          ) : (
             <>
               <h2>Bem-vindo ao Rotas</h2>
               <p className="muted">
@@ -138,55 +137,6 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
               </form>
               <p className="login-help">Esqueceu sua senha? Entre em contato com o gestor.</p>
               <div className="auth-registration-info"><UsersRound size={26} aria-hidden="true" /><div><strong>Cadastrar motorista ou gestor</strong><p>Solicite seu acesso ao gestor da operação.</p></div></div>
-            </>
-          ) : (
-            <>
-              <span className="setup-icon">
-                <Database size={27} />
-              </span>
-              <span className="eyebrow">PRIMEIRA CONFIGURAÇÃO</span>
-              <h2>
-                A próxima parada:
-                <br />
-                conectar seu banco.
-              </h2>
-              <p className="muted">
-                Este é um projeto independente. Configure o Supabase para
-                começar com autenticação real e dados persistentes.
-              </p>
-              <ol className="setup-list">
-                <li>
-                  <CheckCircle2 size={20} />
-                  <span>
-                    Crie um projeto Supabase exclusivo para esta operação.
-                  </span>
-                </li>
-                <li>
-                  <CheckCircle2 size={20} />
-                  <span>
-                    Aplique as migrations numeradas em{' '}
-                    <code>supabase/migrations</code>.
-                  </span>
-                </li>
-                <li>
-                  <CheckCircle2 size={20} />
-                  <span>
-                    Copie <code>.env.example</code> para <code>.env.local</code>{' '}
-                    e preencha as variáveis.
-                  </span>
-                </li>
-                <li>
-                  <CheckCircle2 size={20} />
-                  <span>
-                    Cadastre o primeiro gestor pelo painel Auth e atribua seu
-                    perfil conforme o README.
-                  </span>
-                </li>
-              </ol>
-              <div className="notice info">
-                Após configurar, reinicie o servidor. Nenhum dado de
-                demonstração ou serviço pago é ativado.
-              </div>
             </>
           )}
           {!demo && (
