@@ -140,4 +140,13 @@ assert.equal(secondMoved.count,1);
 assert.equal(command("SELECT count(*) FROM public.deliveries WHERE id='"+secondStop+
   "' AND route_id='"+target+"' AND scheduled_date='2026-11-30'"),'1');
 assert.equal(command("SELECT count(*) FROM public.events WHERE kind IN ('next_workday_moved_in','next_workday_moved_out')"),'8');
-console.log('OK: finance, financial rejection/rollback, 3-stop atomic transfer, concurrency, second departure -> next-day first departure, dates and audit.');
+// Confirm parity with the local draft: that draft used Sunday=0, while
+// the canonical ISO schedule intentionally uses Sunday=7.
+actorQuery(manager,"SELECT public.save_driver_work_calendar('"+source+"',ARRAY[7]::smallint[],'[]'::jsonb)");
+assert.equal(command("SELECT private.next_driver_workday('"+driver+"','2026-11-27'::date)::text"),'2026-11-29');
+const exceptions='[{"date":"2026-11-29","working":false,"reason":"Feriado"},'+
+  '{"date":"2026-11-30","working":true,"reason":"Plantao extraordinario"}]';
+actorQuery(manager,"SELECT public.save_driver_work_calendar('"+source+"',ARRAY[7]::smallint[],'"+
+  exceptions+"'::jsonb)");
+assert.equal(command("SELECT private.next_driver_workday('"+driver+"','2026-11-27'::date)::text"),'2026-11-30');
+console.log('OK: finance, rollback, concurrent batch, 2nd departure transfer, audit and ISO Sunday calendar/holiday overrides.');
