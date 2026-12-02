@@ -144,11 +144,13 @@ assert.equal(command("SELECT count(*) FROM public.events WHERE kind IN ('next_wo
 // the canonical ISO schedule intentionally uses Sunday=7.
 actorQuery(manager,"SELECT public.save_driver_work_calendar('"+source+"',ARRAY[7]::smallint[],'[]'::jsonb)");
 assert.equal(command("SELECT private.next_driver_workday('"+driver+"','2026-11-27'::date)::text"),'2026-11-29');
-const exceptions='[{"date":"2026-11-29","working":false,"reason":"Feriado"},'+
-  '{"date":"2026-11-30","working":true,"reason":"Plantao extraordinario"}]';
+const exceptions='[{"date":"2026-11-29","kind":"holiday","working":false,"reason":"Feriado"},'+
+  '{"date":"2026-11-30","kind":"working","working":true,"reason":"Plantao extraordinario"}]';
 actorQuery(manager,"SELECT public.save_driver_work_calendar('"+source+"',ARRAY[7]::smallint[],'"+
   exceptions+"'::jsonb)");
 assert.equal(command("SELECT private.next_driver_workday('"+driver+"','2026-11-27'::date)::text"),'2026-11-30');
+assert.equal(command("SELECT kind FROM private.driver_work_exceptions WHERE driver_id='"+driver+"' AND work_date='2026-11-29'"),'holiday');
+assert.equal(command("SELECT count(*) FROM private.driver_work_exceptions WHERE driver_id='"+driver+"' AND updated_by='"+manager+"'"),'2');
 const currentCalendarRevision=Number(command(
   "SELECT version FROM private.driver_work_schedules WHERE driver_id='"+driver+"'"));
 check(currentCalendarRevision>=3,'Calendar revisions should increase on each save');
