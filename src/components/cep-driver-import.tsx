@@ -58,15 +58,16 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
       .select('id,filename,row_count,created_at')
       .order('created_at', { ascending: false })
       .limit(10);
-    if (readError) throw new Error('Não foi possível consultar os planejamentos salvos.');
+    if (readError) {
+      setHistoryError('Não foi possível consultar os planejamentos salvos.');
+      return;
+    }
+    setHistoryError('');
     setHistory(data ?? []);
   }, []);
 
   useEffect(() => {
-    if (demo) return;
-    void refreshHistory().catch((reason: unknown) => {
-      setHistoryError(reason instanceof Error ? reason.message : 'Falha ao consultar o histórico.');
-    });
+    if (!demo) void refreshHistory();
   }, [demo, refreshHistory]);
 
   async function savePlan() {
