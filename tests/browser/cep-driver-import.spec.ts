@@ -1,0 +1,41 @@
+import { expect, test } from '@playwright/test';
+
+test('gestor confere planilha com somente CEP e motorista e exporta sem gravar entregas', async ({ page }) => {
+  await page.goto('/demo/transferencia');
+  const menu = page.getByRole('button', { name: 'Abrir menu' });
+  if (await menu.isVisible()) await menu.click();
+  await page.locator('.sidebar').getByRole('button', { name: 'Importar e Exportar' }).click();
+
+  await expect(page.getByRole('button', { name: 'Somente CEP e motorista' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: 'CEP + motorista' })).toBeVisible();
+  const input = page.getByLabel('Selecionar planilha de CEP e motorista');
+  await input.setInputFiles({
+    name: 'planejamento.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('CEP;Motorista\n01001-000;Ana Lima · demonstração\n01310-930;Bruno Alves · demonstração\n', 'utf8'),
+  });
+  await expect(page.getByText('2 registros válidos')).toBeVisible();
+  await expect(page.getByText('0 registros para corrigir')).toBeVisible();
+  await expect(page.getByText('2 motoristas encontrados')).toBeVisible();
+  await expect(page.getByText('01001000')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Baixar lista conferida' }).click();
+  expect((await download).suggestedFilename()).toBe('ceps-motoristas-conferidos.csv');
+
+  await page.getByRole('button', { name: 'Importação completa de entregas' }).click();
+  await expect(page.getByRole('heading', { name: 'Do arquivo para a sua operação' })).toBeVisible();
+});
+
+test('CEP perdido pelo Excel impede a exportação da lista', async ({ page }) => {
+  await page.goto('/demo/transferencia');
+  const menu = page.getByRole('button', { name: 'Abrir menu' });
+  if (await menu.isVisible()) await menu.click();
+  await page.locator('.sidebar').getByRole('button', { name: 'Importar e Exportar' }).click();
+  await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles({
+    name: 'sem-zeros.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('CEP;Motorista\n1001000;Ana Lima · demonstração\n', 'utf8'),
+  });
+  await expect(page.getByText('CEP precisa ter 8 dígitos.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Baixar lista conferida' })).toBeDisabled();
+});
