@@ -149,4 +149,22 @@ const exceptions='[{"date":"2026-11-29","working":false,"reason":"Feriado"},'+
 actorQuery(manager,"SELECT public.save_driver_work_calendar('"+source+"',ARRAY[7]::smallint[],'"+
   exceptions+"'::jsonb)");
 assert.equal(command("SELECT private.next_driver_workday('"+driver+"','2026-11-27'::date)::text"),'2026-11-30');
-console.log('OK: finance, rollback, concurrent batch, 2nd departure transfer, audit and ISO Sunday calendar/holiday overrides.');
+const currentCalendarRevision=Number(command(
+  "SELECT version FROM private.driver_work_schedules WHERE driver_id='"+driver+"'"));
+check(currentCalendarRevision>=3,'Calendar revisions should increase on each save');
+const staleCalendarUpdate=await asyncSql(
+  "BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='"+manager+
+  "'; SELECT public.save_driver_work_calendar('"+source+"',ARRAY[1,2]::smallint[],'[]'::jsonb,1); COMMIT;"
+);
+check(staleCalendarUpdate.code!==0,'Stale calendar revision must reject edits');
+check(/Agenda alterada/.test(staleCalendarUpdate.err),
+  'Expected optimistic calendar revision error');
+assert.equal(Number(command(
+  "SELECT version FROM private.driver_work_schedules WHERE driver_id='"+driver+"'")),
+  currentCalendarRevision);
+actorQuery(manager,"SELECT public.save_driver_work_calendar('"+source+
+  "',ARRAY[6,7]::smallint[],'[]'::jsonb,"+currentCalendarRevision+")");
+assert.equal(Number(command(
+  "SELECT version FROM private.driver_work_schedules WHERE driver_id='"+driver+"'")),
+  currentCalendarRevision+1);
+console.log('OK: financial rollback, concurrent batch, 2nd departure transfer, audit, ISO Sunday and calendar version conflicts.');
