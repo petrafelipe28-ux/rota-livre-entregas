@@ -368,7 +368,7 @@ export default function RoutePanel({
             <History size={17} />
             <span>Histórico</span>
           </button>
-          {!readOnlyPilot && profile.role === 'manager' && route.state === 'planned' && (
+          {!readOnlyPilot && profile.role === 'manager' && (
             <NextWorkdayTransfer route={route} items={items} onRefresh={onRefresh}
               notify={notify} disabled={busy || changed || builder} />
           )}
