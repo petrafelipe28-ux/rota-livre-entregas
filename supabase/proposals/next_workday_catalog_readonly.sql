@@ -24,6 +24,12 @@ UNION ALL
 SELECT 'existing_calendar_exceptions',
        COALESCE(to_regclass('private.driver_work_exceptions')::text, 'ausente')
 UNION ALL
+SELECT 'legacy_draft_calendar',
+       COALESCE(to_regclass('private.driver_work_calendars')::text, 'ausente')
+UNION ALL
+SELECT 'legacy_draft_calendar_days',
+       COALESCE(to_regclass('private.driver_work_calendar_days')::text, 'ausente')
+UNION ALL
 SELECT 'existing_transfer_rpc',
        COALESCE(to_regprocedure('public.transfer_deliveries_next_workday(uuid,integer,uuid[],uuid,integer,boolean,text)')::text, 'ausente');
 
@@ -67,7 +73,8 @@ SELECT
   c.relforcerowsecurity AS rls_forcado
 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 WHERE (n.nspname='private' AND c.relname IN (
-  'driver_cargo_limits','driver_work_schedules','driver_work_exceptions'
+  'driver_cargo_limits','driver_work_schedules','driver_work_exceptions',
+  'driver_work_calendars','driver_work_calendar_days'
 )) OR (n.nspname='public' AND c.relname IN (
   'routes','deliveries','delivery_departures'
 ))
