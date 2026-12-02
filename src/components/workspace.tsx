@@ -458,7 +458,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   const manager = profile.role === 'manager',
     driverCount = drivers.filter((d) => d.role === 'driver' && d.active).length;
   const demoNextWorkdaySource = demo && manager
-    ? (routes.find((r) => r.state === 'planned' && !r.released) ?? routes[0])
+    ? (routes.find((r) => r.id === 'demo-route-draft' && r.state === 'planned' && !r.released)
+      ?? routes.find((r) => r.state === 'planned' && !r.released) ?? routes[0])
     : undefined;
   const names: Record<Page, string> = {
     overview: 'Visão geral',
