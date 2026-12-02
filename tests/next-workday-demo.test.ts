@@ -97,3 +97,30 @@ test('demo permits a pending delivery from the second departure to the next work
   assert.equal(moved.scheduled_date, preview.destination_date);
   assert.equal(store.select('routes').find((r) => r.id === result.target)?.departure_id, null);
 });
+
+
+test('manager calendar revisions prevent stale saves and preserve ISO weekday values', () => {
+  const demo = seededStore();
+  const getCalendar = () => demo.rpc('get_driver_work_calendar', {
+    p_driver: 'demo-driver-ana',
+  }) as { version: number; weekdays: number[]; exceptions: unknown[] };
+  assert.equal(getCalendar().version, 0);
+  demo.rpc('save_driver_work_calendar', {
+    p_route: 'demo-route-draft',
+    p_weekdays: [7],
+    p_exceptions: [{ date: '2026-12-06', working: true, reason: 'Plantão' }],
+    p_expected_version: 0,
+  });
+  assert.equal(getCalendar().version, 1);
+  assert.deepEqual(getCalendar().weekdays, [7]);
+  assert.throws(() => demo.rpc('save_driver_work_calendar', {
+    p_route: 'demo-route-draft', p_weekdays: [1],
+    p_exceptions: [], p_expected_version: 0,
+  }), /Agenda alterada/);
+  assert.equal(getCalendar().version, 1);
+  demo.rpc('save_driver_work_calendar', {
+    p_route: 'demo-route-draft', p_weekdays: [1, 2, 3, 4, 5],
+    p_exceptions: [], p_expected_version: 1,
+  });
+  assert.equal(getCalendar().version, 2);
+});
