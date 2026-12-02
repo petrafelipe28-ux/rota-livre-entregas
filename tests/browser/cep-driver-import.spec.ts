@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 test('gestor confere planilha com somente CEP e motorista e exporta sem gravar entregas', async ({ page }) => {
-  await page.goto('/demo/transferencia');
+  await page.goto('/demo?mapa=guarulhos');
+  await page.getByLabel('Alternar perfil demonstrativo').selectOption('demo-manager');
   const menu = page.getByRole('button', { name: 'Abrir menu' });
   if (await menu.isVisible()) {
     await menu.click();
@@ -38,7 +39,8 @@ test('gestor confere planilha com somente CEP e motorista e exporta sem gravar e
 });
 
 test('CEP perdido pelo Excel impede a exportação da lista', async ({ page }) => {
-  await page.goto('/demo/transferencia');
+  await page.goto('/demo?mapa=guarulhos');
+  await page.getByLabel('Alternar perfil demonstrativo').selectOption('demo-manager');
   const menu = page.getByRole('button', { name: 'Abrir menu' });
   if (await menu.isVisible()) {
     await menu.click();
