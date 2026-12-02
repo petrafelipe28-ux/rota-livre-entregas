@@ -32,6 +32,7 @@ END $preflight$;
 CREATE TABLE private.driver_work_schedules (
   driver_id uuid PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
   iso_weekdays smallint[] NOT NULL,
+  version integer NOT NULL DEFAULT 1 CHECK(version > 0),
   updated_by uuid NOT NULL REFERENCES public.profiles(id),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT valid_iso_weekdays CHECK (
@@ -80,10 +81,13 @@ END $$;
 CREATE FUNCTION public.get_driver_work_calendar(p_driver uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE week smallint[];
+        current_version integer;
 BEGIN
   IF NOT public.is_manager() THEN RAISE EXCEPTION 'Acesso exclusivo do gestor' USING ERRCODE='42501'; END IF;
-  SELECT iso_weekdays INTO week FROM private.driver_work_schedules WHERE driver_id=p_driver;
+  SELECT iso_weekdays, version INTO week, current_version
+    FROM private.driver_work_schedules WHERE driver_id=p_driver;
   RETURN jsonb_build_object(
+    'version', coalesce(current_version,0),
     'weekdays',coalesce(to_jsonb(week),'[]'::jsonb),
     'exceptions',coalesce((
       SELECT jsonb_agg(jsonb_build_object('date',work_date,'working',is_working,'reason',reason) ORDER BY work_date)
@@ -93,7 +97,8 @@ BEGIN
 END $$;
 
 CREATE FUNCTION public.save_driver_work_calendar(
-  p_route uuid, p_weekdays smallint[], p_exceptions jsonb
+  p_route uuid, p_weekdays smallint[], p_exceptions jsonb,
+  p_expected_version integer DEFAULT NULL
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   source public.routes;
@@ -101,6 +106,7 @@ DECLARE
   day_date date;
   day_work boolean;
   day_reason text;
+  current_version integer;
 BEGIN
   IF NOT public.is_manager() THEN RAISE EXCEPTION 'Acesso exclusivo do gestor' USING ERRCODE='42501'; END IF;
   PERFORM pg_advisory_xact_lock(20261118,5);
@@ -117,10 +123,20 @@ BEGIN
      OR jsonb_array_length(p_exceptions)>128
      OR octet_length(p_exceptions::text)>32768
   THEN RAISE EXCEPTION 'Lista de exceções inválida ou grande demais'; END IF;
+  -- Serialize schedule updates under the shared financial lock and detect
+  -- stale manager forms. Existing three-argument callers are still accepted.
+  SELECT version INTO current_version FROM private.driver_work_schedules
+    WHERE driver_id=source.driver_id FOR UPDATE;
+  IF p_expected_version IS NOT NULL AND
+     p_expected_version IS DISTINCT FROM coalesce(current_version,0) THEN
+    RAISE EXCEPTION 'Agenda alterada por outro gestor. Recarregue antes de salvar'
+      USING ERRCODE='40001';
+  END IF;
   INSERT INTO private.driver_work_schedules(driver_id,iso_weekdays,updated_by,updated_at)
     VALUES(source.driver_id,p_weekdays,auth.uid(),now())
     ON CONFLICT(driver_id) DO UPDATE SET iso_weekdays=excluded.iso_weekdays,
-      updated_by=excluded.updated_by,updated_at=now();
+      updated_by=excluded.updated_by,updated_at=now(),
+      version=private.driver_work_schedules.version+1;
   DELETE FROM private.driver_work_exceptions WHERE driver_id=source.driver_id;
   FOR item IN SELECT value FROM jsonb_array_elements(p_exceptions) LOOP
     IF jsonb_typeof(item)<>'object'
@@ -137,7 +153,9 @@ BEGIN
   INSERT INTO public.events(route_id,actor_id,kind,data)
     VALUES(source.id,auth.uid(),'driver_calendar_saved',
       jsonb_build_object('driver',source.driver_id,'weekdays',p_weekdays,
-        'exceptions',jsonb_array_length(p_exceptions)));
+        'exceptions',jsonb_array_length(p_exceptions),
+        'version',(SELECT version FROM private.driver_work_schedules
+          WHERE driver_id=source.driver_id)));
 END $$;
 
 -- Single source of truth for preview and confirmation. The caller of the
@@ -331,7 +349,7 @@ REVOKE ALL ON FUNCTION private.next_driver_workday(uuid,date),
   private.next_workday_transfer_check(uuid,integer,uuid[],uuid)
   FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.get_driver_work_calendar(uuid),
-  public.save_driver_work_calendar(uuid,smallint[],jsonb),
+  public.save_driver_work_calendar(uuid,smallint[],jsonb,integer),
   public.preview_next_workday_transfer(uuid,integer,uuid[],uuid),
   public.transfer_deliveries_next_workday(uuid,integer,uuid[],uuid,integer,boolean,text)
   FROM PUBLIC,anon,authenticated;
