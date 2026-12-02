@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DemoStore, seedDemo } from '../src/lib/demo';
+import type { Route } from '../src/lib/types';
 
 function seededStore() {
   const initial = seedDemo();
@@ -129,7 +130,7 @@ test('manager calendar revisions prevent stale saves and preserve ISO weekday va
 
 test('demo can create a first departure on next workday without deliveries', () => {
   const demo = new DemoStore({ getItem: () => JSON.stringify(seedDemo()), setItem: () => {} });
-  const source = demo.select('routes').find((r) => r.id === 'demo-route-draft')!;
+  const source = demo.select('routes').find((r) => r.id === 'demo-route-draft') as Route;
   const before = demo.select('routes').length;
   const review = demo.rpc('preview_next_workday_first_departure', {
     p_source: source.id, p_source_version: source.version,
@@ -165,7 +166,7 @@ test('demo can create a first departure on next workday without deliveries', () 
 
 test('first departure creation rejects wrong date, stale source and driver role', () => {
   const demo = new DemoStore({ getItem: () => JSON.stringify(seedDemo()), setItem: () => {} });
-  const source = demo.select('routes').find((r) => r.id === 'demo-route-draft')!;
+  const source = demo.select('routes').find((r) => r.id === 'demo-route-draft') as Route;
   assert.throws(() => demo.rpc('create_next_workday_first_departure', {
     p_source: source.id, p_source_version: source.version,
     p_expected_date: '2030-01-01',
