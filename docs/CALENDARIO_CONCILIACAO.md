@@ -30,11 +30,18 @@ NÃO instalar os dois esquemas, pois são modelos concorrentes para a mesma agen
 | kind=holiday | is_working=false, motivo identificando feriado |
 | kind=working | is_working=true, motivo identificando plantão |
 | Sem RPC de edição para o gestor | get_driver_work_calendar e save_driver_work_calendar com validações e auditoria |
+| version com concorrência apenas esboçada | version iniciando em 1, incrementada a cada gravação, com verificação otimista da versão recebida no modal do gestor |
 | Agenda somente | Agenda, prévia financeira e transferência atômica |
 
 Para uma eventual importação **futura**, a transformação de dias da semana
 é CASE WHEN dia_legado=0 THEN 7 ELSE dia_legado END. Essa transformação
 é documentação, **não** é um comando para rodar no banco real.
+
+A RPC de gravação aceita um quarto argumento opcional p_expected_version.
+O modal do gestor sempre envia a versão lida; se outro gestor alterar a agenda,
+a gravação desatualizada falha com erro 40001 e exige recarregar. Os clientes
+históricos de três argumentos continuam aceitos para compatibilidade; a
+publicação deve revisar se algum cliente antigo ainda grava sem versão.
 
 O SQL canônico bloqueia a execução se encontrar driver_work_calendars
 ou driver_work_calendar_days. Se isso ocorrer, é necessário verificar
