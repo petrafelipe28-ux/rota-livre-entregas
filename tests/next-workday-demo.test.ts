@@ -51,3 +51,49 @@ test('demo preview refuses moving duplicate IDs and non-managers', () => {
     p_ids: ['transfer-example-1'], p_target: null,
   }), /gestor/i);
 });
+
+
+test('demo permits a pending delivery from the second departure to the next working day first departure', () => {
+  const initial = seedDemo();
+  const firstRoute = initial.routes.find((r) => r.id === 'demo-route-draft')!;
+  const sample = initial.deliveries.find((d) => d.route_id === 'demo-route-centro')!;
+  const waveId = 'example-wave-two';
+  const secondRoute = 'example-route-wave-two';
+  initial.delivery_departures.push({
+    id: waveId,
+    driver_id: firstRoute.driver_id,
+    planned_date: firstRoute.planned_date,
+    number: 2,
+    released_at: null,
+    released_by: null,
+    version: 1,
+  });
+  initial.routes.push({
+    ...firstRoute, id: secondRoute, name: '2ª saída em preparação',
+    origin_route_id: firstRoute.id, departure_id: waveId,
+    released: false, state: 'planned', version: 1,
+  });
+  initial.deliveries.push({
+    ...sample, id: 'stop-second-wave', route_id: secondRoute,
+    position: 1, order_number: 'SECOND', invoice_number: 'SECOND',
+    nfe_key: '', invoice_amount: 150, status: 'pending',
+    scheduled_date: firstRoute.planned_date,
+  });
+  const store = new DemoStore({ getItem: () => JSON.stringify(initial), setItem: () => {} });
+  const preview = store.rpc('preview_next_workday_transfer', {
+    p_source: secondRoute, p_source_version: 1,
+    p_ids: ['stop-second-wave'], p_target: null,
+  }) as { destination_date: string; can_create: boolean; count: number };
+  assert.equal(preview.can_create, true);
+  assert.equal(preview.count, 1);
+  const result = store.rpc('transfer_deliveries_next_workday', {
+    p_source: secondRoute, p_source_version: 1, p_ids: ['stop-second-wave'],
+    p_target: null, p_target_version: null,
+    p_create_target: true, p_reason: 'operational',
+  }) as { count: number; target: string };
+  assert.equal(result.count, 1);
+  const moved = store.select('deliveries').find((d) => d.id === 'stop-second-wave')!;
+  assert.equal(moved.route_id, result.target);
+  assert.equal(moved.scheduled_date, preview.destination_date);
+  assert.equal(store.select('routes').find((r) => r.id === result.target)?.departure_id, null);
+});
