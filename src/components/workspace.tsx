@@ -458,7 +458,9 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   const manager = profile.role === 'manager',
     driverCount = drivers.filter((d) => d.role === 'driver' && d.active).length;
   const demoNextWorkdaySource = demo && manager
-    ? (routes.find((r) => r.id === 'demo-route-draft' && r.state === 'planned' && !r.released)
+    ? (routes.find((r) =>
+        r.id === (isGuarulhosPilot() ? 'demo-guarulhos-route-2' : 'demo-route-draft')
+        && r.state === 'planned' && !r.released)
       ?? routes.find((r) => r.state === 'planned' && !r.released) ?? routes[0])
     : undefined;
   const names: Record<Page, string> = {
@@ -691,44 +693,33 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                 <div>
                   <strong>Novidades para testar</strong>
                   <p>
-                    {isGuarulhosPilot()
-                      ? 'Você está no piloto de Guarulhos, somente para consulta. Abra a demonstração funcional para ver os novos botões.'
-                      : 'Esta é a demonstração funcional. Escolha abaixo o que deseja testar com dados fictícios.'}
+                    Demonstração de Guarulhos com dados fictícios. Crie a primeira saída
+                    do próximo dia, transfira entregas e importe CEP + motorista aqui mesmo.
                   </p>
                 </div>
-                {isGuarulhosPilot() ? (
-                  <a className="btn primary" href="/demo/transferencia">
-                    Abrir transferência e importação
-                  </a>
-                ) : (
-                  <div className="actions">
+                <div className="actions">
                     {demoNextWorkdaySource && (
                       <NextWorkdayTransfer route={demoNextWorkdaySource}
                         items={deliveries.filter((d) => d.route_id === demoNextWorkdaySource.id)}
                         onRefresh={refresh} notify={notify} createOnly />
                     )}
                     <button type="button" className="btn secondary"
-                      disabled={!routes.some((r) => r.state === 'planned' && !r.released)}
+                      disabled={!demoNextWorkdaySource}
                       onClick={() => {
-                        const draft = routes.find((r) => r.state === 'planned' && !r.released);
-                        if (draft) changePage('routes', draft.id);
+                        if (demoNextWorkdaySource) changePage('routes', demoNextWorkdaySource.id);
                       }}>
-                      Testar próximo dia de trabalho
+                      Transferir entregas para o próximo dia
                     </button>
                     <button type="button" className="btn secondary"
                       onClick={() => changePage('import')}>
                       Testar importação CEP + motorista
                     </button>
-                  </div>
-                )}
+                </div>
               </div>
-              {!isGuarulhosPilot() && (
-                <p className="muted">
-                  Use “Criar 1ª saída” para abrir imediatamente a confirmação de uma rota
-                  vazia no próximo dia de trabalho. “Testar próximo dia” abre a rota
-                  para selecionar e transferir entregas. A importação é separada.
-                </p>
-              )}
+              <p className="muted">
+                As operações desta demonstração ficam apenas neste navegador,
+                sem criar entregas reais ou modificar o Supabase.
+              </p>
             </section>
           )}
           {!online && (
