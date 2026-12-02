@@ -506,7 +506,8 @@ export class DemoStore {
     );
     if (!route || !this.allowed(route))
       throw new Error('Rota indisponível para este perfil demonstrativo.');
-    if ((a.p_version ?? a.p_source_version) !== route.version)
+    if (name !== 'save_driver_work_calendar' &&
+        (a.p_version ?? a.p_source_version) !== route.version)
       throw new Error('Rota alterada. Recarregue antes de continuar.');
     const stops = this.state.deliveries
       .filter((d) => d.route_id === route.id)
