@@ -451,6 +451,24 @@ export class DemoStore {
       return structuredClone({ version: calendar?.version ?? 0,
         weekdays: calendar?.weekdays ?? [], exceptions: calendar?.exceptions ?? [] });
     }
+    if (name === 'preview_next_workday_first_departure') {
+      this.manager();
+      const source = this.state.routes.find((r) => r.id === a.p_source);
+      if (!source || source.version !== a.p_source_version)
+        throw new Error('Rota alterada. Recarregue antes de continuar.');
+      const day = nextDriverWorkday(
+        source.planned_date, this.state.calendars?.[source.driver_id] ?? null);
+      if (!day) throw new Error('Configure a agenda do motorista antes de criar a saída.');
+      const existing = this.state.routes.filter((r) => r.driver_id === source.driver_id &&
+        r.planned_date === day && !r.departure_id);
+      return {
+        source: source.id, driver: source.driver_id, source_date: source.planned_date,
+        destination_date: day, can_create: existing.length === 0,
+        existing: existing.map((r) => ({
+          id: r.id, name: r.name, state: r.state, released: r.released,
+        })),
+      };
+    }
     if (name === 'preview_next_workday_transfer') {
       this.manager();
       return this.demoNextWorkdayPreview(a);
@@ -540,6 +558,31 @@ export class DemoStore {
       this.event(route.id, 'driver_calendar_saved', { driver: route.driver_id,
         version: previousVersion + 1 });
       return null;
+    }
+    if (name === 'create_next_workday_first_departure') {
+      this.manager();
+      const day = nextDriverWorkday(
+        route.planned_date, this.state.calendars?.[route.driver_id] ?? null);
+      if (!day || day !== a.p_expected_date)
+        throw new Error('A agenda foi alterada. Consulte novamente a data de destino.');
+      if (this.state.routes.some((r) => r.driver_id === route.driver_id &&
+        r.planned_date === day && !r.departure_id))
+        throw new Error('A 1ª saída deste motorista já existe nessa data.');
+      const target: Route = {
+        id: crypto.randomUUID(),
+        name: route.name.slice(0, 115) + ' · próximo dia',
+        region: route.region, planned_date: day,
+        driver_id: route.driver_id, vehicle_id: route.vehicle_id,
+        state: 'planned', released: false, version: 1,
+        origin_number: Math.max(0, ...this.state.routes.map((r) => r.origin_number ?? 0)) + 1,
+        departure_id: null, origin_route_id: null,
+      };
+      this.state.routes.push(target);
+      this.event(target.id, 'next_workday_first_departure_created', {
+        source: route.id, source_date: route.planned_date,
+        destination_date: day, driver: route.driver_id,
+      });
+      return { source: route.id, target: target.id, destination_date: day };
     }
     if (name === 'transfer_deliveries_next_workday') {
       this.manager();
