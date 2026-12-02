@@ -24,4 +24,4 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test tests/browser/cep-driver-import.spec.ts tests/browser/demo-feature-access.spec.ts
+      - run: npx playwright test tests/browser/cep-driver-import.spec.ts tests/browser/demo-feature-access.spec.ts tests/browser/next-workday.spec.ts
