@@ -4,7 +4,7 @@ import type { Delivery, Route } from '@/lib/types';
 import { rpc } from '@/lib/supabase';
 import { Busy, Modal } from './ui';
 
-type ExceptionDay = { date: string; working: boolean; reason: string };
+type ExceptionDay = { date: string; working: boolean; kind?: 'off' | 'holiday' | 'working'; reason: string };
 type CalendarResult = { version: number; weekdays: number[]; exceptions: ExceptionDay[] };
 type Target = { id: string; name: string; version: number };
 type Preview = {
@@ -43,7 +43,7 @@ export default function NextWorkdayTransfer({
   const [editingCalendar, setEditingCalendar] = useState(false);
   const [calendar, setCalendar] = useState<CalendarResult>({ version: 0, weekdays: [], exceptions: [] });
   const [exceptionDate, setExceptionDate] = useState('');
-  const [exceptionWorking, setExceptionWorking] = useState(false);
+  const [exceptionKind, setExceptionKind] = useState<'off' | 'holiday' | 'working'>('off');
   const [exceptionReason, setExceptionReason] = useState('');
 
   const pending = items.filter((delivery) => delivery.status === 'pending');
@@ -206,7 +206,7 @@ export default function NextWorkdayTransfer({
               <h3>Folgas, feriados e exceções</h3>
               {calendar.exceptions.map((entry) => (
                 <div className="actions" key={entry.date}>
-                  <span>{entry.date}: {entry.working ? 'Trabalha' : 'Folga/feriado'} {entry.reason && '· ' + entry.reason}</span>
+                  <span>{entry.date}: {entry.kind === 'holiday' ? 'Feriado' : entry.working ? 'Trabalha (extra)' : 'Folga'} {entry.reason && '· ' + entry.reason}</span>
                   <button className="btn secondary" disabled={busy}
                     onClick={() => setCalendar((prev) => ({
                       ...prev, exceptions: prev.exceptions.filter((d) => d.date !== entry.date),
@@ -217,10 +217,11 @@ export default function NextWorkdayTransfer({
                 <input type="date" value={exceptionDate} onChange={(e) => setExceptionDate(e.target.value)} />
               </label>
               <label className="field"><span>Tipo de exceção</span>
-                <select value={exceptionWorking ? 'work' : 'off'}
-                  onChange={(e) => setExceptionWorking(e.target.value === 'work')}>
-                  <option value="off">Folga / feriado (não trabalha)</option>
-                  <option value="work">Dia extraordinário de trabalho</option>
+                <select value={exceptionKind}
+                  onChange={(e) => setExceptionKind(e.target.value as 'off' | 'holiday' | 'working')}>
+                  <option value="off">Folga (não trabalha)</option>
+                  <option value="holiday">Feriado (não trabalha)</option>
+                  <option value="working">Dia extraordinário de trabalho</option>
                 </select>
               </label>
               <label className="field"><span>Observação (opcional)</span>
@@ -233,10 +234,12 @@ export default function NextWorkdayTransfer({
                   setCalendar((prev) => ({
                     ...prev,
                     exceptions: [...prev.exceptions.filter((d) => d.date !== exceptionDate),
-                      { date: exceptionDate, working: exceptionWorking, reason: exceptionReason }]
+                      { date: exceptionDate, kind: exceptionKind,
+                        working: exceptionKind === 'working', reason: exceptionReason }]
                       .sort((a, b) => a.date.localeCompare(b.date)),
                   }));
                   setExceptionDate('');
+                  setExceptionKind('off');
                   setExceptionReason('');
                 }}>Adicionar exceção</button>
               <div className="actions">
