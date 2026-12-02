@@ -26,11 +26,12 @@ NÃO instalar os dois esquemas, pois são modelos concorrentes para a mesma agen
 | driver_work_calendars | driver_work_schedules |
 | driver_work_calendar_days | driver_work_exceptions |
 | weekdays: PostgreSQL extract(dow), domingo=0 | iso_weekdays: PostgreSQL extract(isodow), segunda=1, domingo=7 |
-| kind=off | is_working=false, motivo da folga |
-| kind=holiday | is_working=false, motivo identificando feriado |
-| kind=working | is_working=true, motivo identificando plantão |
+| kind=off | kind=off, is_working=false e motivo da folga |
+| kind=holiday | kind=holiday, is_working=false e motivo do feriado |
+| kind=working | kind=working, is_working=true e motivo do plantão |
 | Sem RPC de edição para o gestor | get_driver_work_calendar e save_driver_work_calendar com validações e auditoria |
 | version com concorrência apenas esboçada | version iniciando em 1, incrementada a cada gravação, com verificação otimista da versão recebida no modal do gestor |
+| updated_by por dia | updated_by e updated_at por exceção, além de evento de auditoria da agenda |
 | Agenda somente | Agenda, prévia financeira e transferência atômica |
 
 Para uma eventual importação **futura**, a transformação de dias da semana
