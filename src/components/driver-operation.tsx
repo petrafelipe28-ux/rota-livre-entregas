@@ -9,7 +9,6 @@ import {
   type DriverOperationResponse,
 } from '@/lib/driver-operation';
 import { verifiedDeliveryCoordinates } from '@/lib/driver-routes';
-import { isGuarulhosPilot } from '@/lib/guarulhos-pilot';
 import NextWorkdayTransfer from './next-workday-transfer';
 import { rpc } from '@/lib/supabase';
 import type { Delivery, DriverOperationData, Profile, Route } from '@/lib/types';
@@ -190,7 +189,7 @@ export default function DriverOperation({ driver, routes, deliveries, date, acti
           </Field>}
         </div>
       </div>
-      {!isGuarulhosPilot() && sourceForNextDay && (
+      {sourceForNextDay && (
         <div className="next-day-driver-action">
           <NextWorkdayTransfer route={sourceForNextDay}
             items={deliveries.filter((delivery) => delivery.route_id === sourceForNextDay.id)}
