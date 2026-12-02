@@ -234,7 +234,7 @@ export default function DriverOperation({ driver, routes, deliveries, date, acti
       {limitForm && <Modal title="Limite de valor transportado" onClose={() => { if (!saving) setLimitForm(null); }}>
         <form onSubmit={saveLimit}>
           <Field label="Limite em reais"><input name="limit" inputMode="decimal" defaultValue={limitForm.value} placeholder="A definir" /></Field>
-          <p>Deixe o campo em branco para exibir “A definir”. O limite fica registrado para consulta enquanto a regra de aplicação estiver pendente.</p>
+          <p>O limite se aplica separadamente a cada saída do motorista quando as proteções financeiras 012/013 estão instaladas no banco. Campo em branco exibe “A definir”, sem estabelecer um teto financeiro. Na demonstração, nenhuma alteração é feita no Supabase.</p>
           {formError && <p className="notice warning" role="alert">{formError}</p>}
           <div className="actions"><button type="button" className="btn secondary" disabled={saving} onClick={() => setLimitForm(null)}>Cancelar</button>
             <button className="btn primary" disabled={saving}>{saving ? 'Salvando…' : 'Salvar limite'}</button></div>
