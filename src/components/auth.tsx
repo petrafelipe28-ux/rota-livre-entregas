@@ -8,6 +8,8 @@ import {
   UsersRound,
   Eye,
   EyeOff,
+  Mail,
+  LockKeyhole,
 } from 'lucide-react';
 import { db, configured } from '@/lib/supabase';
 import { demoStore, DEMO_MANAGER } from '@/lib/demo';
@@ -88,6 +90,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
               </p>
               <form onSubmit={login}>
                 <Field label="E-mail">
+                  <span className="auth-input-wrap"><Mail size={19} aria-hidden="true" />
                   <input
                     name="email"
                     type="email"
@@ -96,9 +99,11 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
                     required
                     maxLength={254}
                   />
+                  </span>
                 </Field>
                 <Field label="Senha">
-                  <span className="password-wrap">
+                  <span className="password-wrap auth-input-wrap">
+                    <LockKeyhole size={19} aria-hidden="true" />
                     <input
                       name="password"
                       type={show ? 'text' : 'password'}
@@ -135,7 +140,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
                   )}
                 </button>
               </form>
-              <p className="login-help">Esqueceu sua senha? Entre em contato com o gestor.</p>
+              <p className="login-help"><span>Esqueci minha senha</span><small>Entre em contato com o gestor.</small></p>
               <div className="auth-registration-info"><UsersRound size={26} aria-hidden="true" /><div><strong>Cadastrar motorista ou gestor</strong><p>Solicite seu acesso ao gestor da operação.</p></div></div>
             </>
           )}

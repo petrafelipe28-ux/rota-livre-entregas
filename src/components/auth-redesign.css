@@ -11,10 +11,15 @@
 .login-box { width:100%; max-width:430px; }
 .login-box h2 { color:#590d26; font-size:clamp(30px,3vw,42px); line-height:1.1; letter-spacing:-.035em; margin:0 0 8px; }
 .login-box > .muted { font-size:18px; margin:0 0 36px; }
-.login-box form { display:grid; gap:18px; }
+.login-box form { display:grid; gap:12px; }
 .login-box form input { min-height:48px; border-radius:8px; background:transparent; }
+.auth-input-wrap { position:relative; display:block; }
+.auth-input-wrap > svg { position:absolute; left:15px; top:50%; transform:translateY(-50%); color:#806f67; pointer-events:none; }
+.login-box form .auth-input-wrap input { padding-left:44px; width:100%; }
 .login-box form > .btn { width:100%; margin-top:8px; border-radius:8px; background:#590d26; justify-content:center; }
-.login-help { text-align:center; color:#590d26; font-size:13px; margin:20px 0; }
+.login-help { text-align:center; color:#590d26; font-size:14px; margin:18px 0 24px; }
+.login-help span { text-decoration:underline; font-weight:700; }
+.login-help small { display:block; color:#776b64; margin-top:5px; font-size:12px; }
 .auth-registration-info { display:flex; gap:18px; align-items:center; padding:18px; border-top:1px solid #ded1c7; background:#f8efe2; border-radius:10px; color:#590d26; }
 .auth-registration-info > svg { flex:none; }
 .auth-registration-info strong { display:block; }
