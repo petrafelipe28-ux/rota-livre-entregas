@@ -1,7 +1,5 @@
 name: Importação CEP e motorista (teste isolado)
 on:
-  push:
-    branches: [feature/import-cep-motorista-20261202]
   pull_request:
     branches: [feature/next-workday-financial-integration-20261130]
 permissions:
