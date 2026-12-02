@@ -120,4 +120,24 @@ assert.equal(command("SELECT count(*) FROM public.deliveries WHERE id=ANY("+list
 assert.equal(command("SELECT count(*) FROM public.deliveries WHERE id=ANY("+list+") AND scheduled_date='2026-11-30'"),'3');
 assert.equal(command("SELECT count(*) FROM public.events WHERE kind='next_workday_moved_out' AND data->>'previous_scheduled_date'='2026-11-27'"),'3');
 assert.equal(command("SELECT count(*) FROM public.events WHERE kind IN ('next_workday_moved_in','next_workday_moved_out')"),'6');
-console.log('OK: approved v2 catalogue, NFe dedup, financial rejection/rollback, 3-stop atomic transfer, concurrent replay blocked and audit.');
+// The operation must also accept a pending delivery from the 2nd departure
+// and place it into the 1st departure of the next working day.
+const waveId=command("INSERT INTO public.delivery_departures(driver_id,planned_date,number) VALUES('"+
+  driver+"','2026-11-27',2) RETURNING id");
+const secondRoute=command(
+  "INSERT INTO public.routes(name,region,planned_date,driver_id,departure_id,origin_route_id) VALUES("+
+  "'Segunda saida','Centro','2026-11-27','"+driver+"','"+waveId+"','"+source+"') RETURNING id");
+const secondStop=randomUUID();
+command("INSERT INTO public.deliveries(id,route_id,position,customer,address,postal_code,city,state,order_number,invoice_number,invoice_amount,nfe_key,scheduled_date) VALUES("+
+  "'"+secondStop+"','"+secondRoute+"',1,'Segunda saida','Rua Exemplo, 789','01001000','São Paulo','SP','ORD-SECOND','INV-SECOND',100,'','2026-11-27')");
+const secondList="ARRAY['"+secondStop+"'::uuid]";
+const secondPreview=JSON.parse(actorQuery(manager,
+  "SELECT public.preview_next_workday_transfer('"+secondRoute+"',1,"+secondList+",'"+target+"')"));
+assert.equal(secondPreview.projected_cents,'95000');
+const secondMoved=JSON.parse(actorQuery(manager,
+  "SELECT public.transfer_deliveries_next_workday('"+secondRoute+"',1,"+secondList+",'"+target+"',2,false,'operational')"));
+assert.equal(secondMoved.count,1);
+assert.equal(command("SELECT count(*) FROM public.deliveries WHERE id='"+secondStop+
+  "' AND route_id='"+target+"' AND scheduled_date='2026-11-30'"),'1');
+assert.equal(command("SELECT count(*) FROM public.events WHERE kind IN ('next_workday_moved_in','next_workday_moved_out')"),'8');
+console.log('OK: finance, financial rejection/rollback, 3-stop atomic transfer, concurrency, second departure -> next-day first departure, dates and audit.');
