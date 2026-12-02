@@ -6,7 +6,7 @@ import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { PMTiles, Protocol } from 'pmtiles';
 import { LocateFixed, MapPin } from 'lucide-react';
 import type { DeliveryMapProps } from './delivery-map';
-import { demoStore, guarulhosDeliveriesSyncTime, saveGuarulhosDeliveries } from '@/lib/demo';
+import { demoStore, saveGuarulhosDeliveries } from '@/lib/demo';
 import { verifiedDeliveryCoordinates } from '@/lib/driver-routes';
 import { checkMap, ensureOfflineShell, installMap, mapStateKey, prepareOfflineShell, readCartography, recoverMap, removeOfflinePackage, storedMap, type Cartography } from '@/lib/guarulhos-offline';
 import { initialMap, manifestPath, mapFile } from '@/lib/guarulhos-version';
@@ -53,8 +53,6 @@ function style(key: string): StyleSpecification {
   };
 }
 
-const megabytes = (size: number) => `${(size / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB`;
-
 async function verifyRendering(blob: Blob, digest: string) {
   const source = mapFile(blob, `prova-${digest}`);
   const key = source.source.getKey();
@@ -89,13 +87,11 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
   const selection = useRef(onSelect);
   const [offline, setOffline] = useState(false);
   const [maps, setMaps] = useState<Cartography>({});
-  const [syncedAt, setSyncedAt] = useState<string>();
   const [progress, setProgress] = useState<{ phase: 'download' | 'validate'; percent: number }>();
   const [checking, setChecking] = useState(false);
   const [readyMap, setReadyMap] = useState<maplibregl.Map | null>(null);
   const [mapError, setMapError] = useState('');
   const [error, setError] = useState('');
-  const visible = items.filter((item) => verifiedDeliveryCoordinates(item));
   const ready = readyMap !== null;
   const offlineWithoutPackage = offline && !maps.active;
   const activeDigest = maps.active?.sha256;
@@ -125,7 +121,6 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
     monitor();
     const reload = () => {
       void readCartography().then(setMaps).catch(() => {});
-      setSyncedAt(guarulhosDeliveriesSyncTime());
     };
     const changed = (event: StorageEvent) => {
       if (event.key === mapStateKey || event.key === pilotSnapshot || event.key === null) reload();
@@ -258,7 +253,6 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
       setMapError('');
       setReadyMap(null);
       setMaps(state);
-      setSyncedAt(undefined);
     } catch {
       setError('Não foi possível apagar o pacote neste navegador.');
     }
