@@ -518,6 +518,7 @@ export class DemoStore {
       this.event(id, 'route_created');
       return id;
     }
+    if (name === 'create_next_workday_first_departure') this.manager();
     const delivery = this.state.deliveries.find((d) => d.id === a.p_delivery);
     const route = this.state.routes.find(
       (r) => r.id === (a.p_route ?? a.p_source ?? delivery?.route_id),
