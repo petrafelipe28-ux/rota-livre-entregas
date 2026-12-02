@@ -2,6 +2,7 @@ import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
 import type { Delivery, DeliveryDeparture, DepartureOrder, DepartureRequest, DriverOperationData, Event, Profile, Route, Vehicle, Status } from './types';
 import { duplicateKeys, type ImportRow } from './imports';
 import { samePlanningDay } from './driver-routes';
+import { nextDriverWorkday, type DriverWorkCalendar } from './driver-work-calendar';
 import { buildDepartureGroups, departureRouteVersions, editableDepartureDeliveries } from './delivery-departures';
 import { invoiceCents, summarizeDepartures } from './first-departure-summary';
 import { guarulhosOnline, isGuarulhosPilot, offlineDepartureMessage, pilotOperations, pilotProfile, pilotSnapshot } from './guarulhos-pilot';
@@ -25,6 +26,7 @@ type DemoState = Tables & {
   actor: string | null;
   departureOrders: (DepartureOrder & { driver_id: string })[];
   cargoLimits: Record<string, { cents: number | null; version: number }>;
+  calendars?: Record<string, DriverWorkCalendar>;
 };
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
 type Row = Record<string, unknown>;
@@ -174,6 +176,10 @@ export function seedDemo(): DemoState {
     delivery_departure_requests: [],
     departureOrders: [],
     cargoLimits: {},
+    calendars: {
+      'demo-driver-ana': { weekdays: [1, 2, 3, 4, 5], exceptions: [] },
+      'demo-driver-bruno': { weekdays: [1, 2, 3, 4, 5], exceptions: [] },
+    },
     events: routes.map((r) => ({
       id: `demo-event-${r.id}`,
       route_id: r.id,
@@ -439,6 +445,16 @@ export class DemoStore {
     }
   }
   private mutate(name: string, a: Record<string, unknown>): unknown {
+    if (name === 'get_driver_work_calendar') {
+      this.manager();
+      const calendar = this.state.calendars?.[String(a.p_driver)];
+      return structuredClone({ version: calendar?.version ?? 0,
+        weekdays: calendar?.weekdays ?? [], exceptions: calendar?.exceptions ?? [] });
+    }
+    if (name === 'preview_next_workday_transfer') {
+      this.manager();
+      return this.demoNextWorkdayPreview(a);
+    }
     if (name === 'get_departure_financial_summaries') {
       const actor = this.state.profiles.find((person) => person.id === this.state.actor && person.active);
       const driver = String(a.p_driver);
@@ -490,11 +506,95 @@ export class DemoStore {
     );
     if (!route || !this.allowed(route))
       throw new Error('Rota indisponível para este perfil demonstrativo.');
-    if ((a.p_version ?? a.p_source_version) !== route.version)
+    if (name !== 'save_driver_work_calendar' &&
+        (a.p_version ?? a.p_source_version) !== route.version)
       throw new Error('Rota alterada. Recarregue antes de continuar.');
     const stops = this.state.deliveries
       .filter((d) => d.route_id === route.id)
       .sort((a, b) => a.position - b.position);
+    if (name === 'save_driver_work_calendar') {
+      this.manager();
+      const weekdays = a.p_weekdays as number[];
+      const exceptions = a.p_exceptions as DriverWorkCalendar['exceptions'];
+      if (!Array.isArray(weekdays) || !weekdays.length ||
+        weekdays.some((x) => !Number.isInteger(x) || x < 1 || x > 7) ||
+        new Set(weekdays).size !== weekdays.length ||
+        !Array.isArray(exceptions) || exceptions.length > 128 ||
+        new Set(exceptions.map((x) => x.date)).size !== exceptions.length ||
+        exceptions.some((entry) => entry.kind !== undefined &&
+          (!['off', 'holiday', 'working'].includes(entry.kind) ||
+            entry.working !== (entry.kind === 'working')))) {
+        throw new Error('Agenda inválida.');
+      }
+      this.state.calendars ??= {};
+      const previousVersion = this.state.calendars[route.driver_id]?.version ?? 0;
+      if (a.p_expected_version !== undefined && a.p_expected_version !== null &&
+        a.p_expected_version !== previousVersion) {
+        throw new Error('Agenda alterada por outro gestor. Recarregue antes de salvar.');
+      }
+      this.state.calendars[route.driver_id] = {
+        version: previousVersion + 1,
+        weekdays: [...weekdays],
+        exceptions: structuredClone(exceptions),
+      };
+      this.event(route.id, 'driver_calendar_saved', { driver: route.driver_id,
+        version: previousVersion + 1 });
+      return null;
+    }
+    if (name === 'transfer_deliveries_next_workday') {
+      this.manager();
+      const preview = this.demoNextWorkdayPreview(a);
+      if (!preview.capacity_ok) throw new Error('Capacidade financeira insuficiente.');
+      const targetId = a.p_target as string | null;
+      const create = a.p_create_target === true;
+      if (create === Boolean(targetId)) throw new Error('Escolha um destino ou autorize a criação.');
+      let target = this.state.routes.find((r) => r.id === targetId);
+      if (create) {
+        if (!preview.can_create) throw new Error('Já existe rota inicial.');
+        target = {
+          id: crypto.randomUUID(), name: route.name + ' · próximo dia',
+          region: route.region, planned_date: preview.destination_date,
+          driver_id: route.driver_id, vehicle_id: route.vehicle_id,
+          state: 'planned', released: false, version: 1,
+          origin_number: Math.max(0, ...this.state.routes.map((r) => r.origin_number ?? 0)) + 1,
+          departure_id: null, origin_route_id: null,
+        };
+        this.state.routes.push(target);
+        this.event(target.id, 'route_created', { next_workday: true });
+      }
+      if (!target || (!create && target.version !== a.p_target_version) ||
+          (!create && !preview.targets.some((r) => r.id === target!.id)))
+        throw new Error('Destino alterado ou inválido. Recarregue.');
+      const ids = a.p_ids as string[];
+      const selected = stops.filter((d) => ids.includes(d.id));
+      let position = Math.max(0, ...this.state.deliveries
+        .filter((d) => d.route_id === target.id).map((d) => d.position));
+      const operation = crypto.randomUUID();
+      for (const stop of selected) {
+        const previousScheduledDate = stop.scheduled_date;
+        stop.route_id = target.id;
+        stop.scheduled_date = preview.destination_date;
+        stop.position = ++position;
+        stop.updated_at = new Date().toISOString();
+        this.event(route.id, 'next_workday_moved_out', {
+          operation, destination_date: preview.destination_date,
+          previous_scheduled_date: previousScheduledDate,
+          target: target.id, reason: a.p_reason,
+        }, stop.id);
+        this.event(target.id, 'next_workday_moved_in', {
+          operation, destination_date: preview.destination_date,
+          previous_scheduled_date: previousScheduledDate,
+          source: route.id, reason: a.p_reason,
+        }, stop.id);
+      }
+      this.state.deliveries.filter((d) => d.route_id === route.id)
+        .sort((a, b) => a.position - b.position)
+        .forEach((d, i) => { d.position = i + 1; });
+      target.version++;
+      route.version++;
+      return { operation, count: selected.length, target: target.id,
+        source: route.id, destination_date: preview.destination_date };
+    }
     if (name === 'move_planned_delivery') {
       this.manager();
       const target = this.state.routes.find((r) => r.id === a.p_target);
@@ -902,6 +1002,56 @@ export class DemoStore {
       value.planned_date !== group.date || value.departure_id !== order.departure_id);
     this.state.departureOrders.push(order);
   }
+  private demoNextWorkdayPreview(a: Record<string, unknown>) {
+    const source = this.state.routes.find((r) => r.id === a.p_source);
+    if (!source || source.version !== a.p_source_version)
+      throw new Error('Rota alterada. Recarregue antes de continuar.');
+    if (source.state !== 'planned' || source.released)
+      throw new Error('Rota de origem precisa estar planejada e não liberada.');
+    const ids = a.p_ids as string[];
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 100 ||
+      new Set(ids).size !== ids.length ||
+      this.state.deliveries.filter((d) =>
+        ids.includes(d.id) && d.route_id === source.id && d.status === 'pending').length !== ids.length)
+      throw new Error('Selecione somente entregas pendentes da rota.');
+    const destination_date = nextDriverWorkday(
+      source.planned_date, this.state.calendars?.[source.driver_id] ?? null);
+    if (!destination_date) throw new Error('Configure a agenda de trabalho do motorista.');
+    const all = this.state.routes.filter((r) =>
+      r.driver_id === source.driver_id && r.planned_date === destination_date &&
+      !r.departure_id);
+    const targets = all.filter((r) => r.state === 'planned' && !r.released);
+    if (a.p_target && !targets.some((r) => r.id === a.p_target))
+      throw new Error('Destino não está disponível.');
+    const selected = this.state.deliveries.filter((d) => ids.includes(d.id));
+    const existing = this.state.deliveries.filter((d) =>
+      all.some((r) => r.id === d.route_id));
+    const invoiceValue = (rows: Delivery[]) => {
+      const invoices = new Map<string, number>();
+      for (const d of rows) {
+        if (d.invoice_amount == null) continue;
+        const key = /^[0-9]{44}$/.test(d.nfe_key.trim()) ? d.nfe_key.trim() : d.id;
+        invoices.set(key, Math.max(invoices.get(key) ?? 0, d.invoice_amount));
+      }
+      return Math.round([...invoices.values()].reduce((sum, n) => sum + n, 0) * 100);
+    };
+    const projected = invoiceValue([...existing, ...selected]);
+    const limit = this.state.cargoLimits[source.driver_id]?.cents ?? null;
+    return {
+      source: source.id, source_version: source.version, driver: source.driver_id,
+      source_date: source.planned_date, destination_date,
+      targets: targets.map((r) => ({ id: r.id, name: r.name, version: r.version })),
+      target: null, target_version: null, can_create: all.length === 0,
+      count: selected.length,
+      selected_cents: String(invoiceValue(selected)),
+      existing_cents: String(invoiceValue(existing)),
+      projected_cents: String(projected),
+      limit_cents: limit === null ? null : String(limit),
+      balance_cents: limit === null ? null : String(limit - projected),
+      capacity_ok: limit === null || projected <= limit,
+    };
+  }
+
   private event(
     route_id: string,
     kind: string,
