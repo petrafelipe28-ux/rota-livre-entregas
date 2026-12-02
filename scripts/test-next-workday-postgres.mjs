@@ -169,4 +169,35 @@ actorQuery(manager,"SELECT public.save_driver_work_calendar('"+source+
 assert.equal(Number(command(
   "SELECT version FROM private.driver_work_schedules WHERE driver_id='"+driver+"'")),
   currentCalendarRevision+1);
-console.log('OK: financial rollback, concurrent batch, 2nd departure transfer, audit, ISO Sunday and calendar version conflicts.');
+// Creating a next-day first departure is an independent manager action,
+// requiring no delivery selection and no financial reassignment.
+const createSource=actorQuery(manager,
+  "SELECT public.create_route('Preparar dia seguinte','Centro','2026-12-01'::date,'"+
+  driver+"',NULL::uuid)");
+const routeCreatePreview=JSON.parse(actorQuery(manager,
+  "SELECT public.preview_next_workday_first_departure('"+createSource+"',1)"));
+assert.equal(routeCreatePreview.can_create,true);
+assert.equal(routeCreatePreview.destination_date,'2026-12-05');
+const wrongDate=await asyncSql("BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='"+
+  manager+"'; SELECT public.create_next_workday_first_departure('"+createSource+
+  "',1,'2026-12-06'::date); COMMIT;");
+check(wrongDate.code!==0,'Mismatched date must not create a route');
+const firstCreated=JSON.parse(actorQuery(manager,
+  "SELECT public.create_next_workday_first_departure('"+createSource+
+  "',1,'2026-12-05'::date)"));
+assert.equal(firstCreated.destination_date,'2026-12-05');
+assert.equal(command("SELECT count(*) FROM public.routes WHERE id='"+firstCreated.target+
+  "' AND driver_id='"+driver+"' AND planned_date='2026-12-05' AND departure_id IS NULL AND NOT released AND state='planned'"),'1');
+assert.equal(command("SELECT count(*) FROM public.deliveries WHERE route_id='"+firstCreated.target+"'"),'0');
+assert.equal(command("SELECT count(*) FROM public.events WHERE route_id='"+firstCreated.target+
+  "' AND kind='next_workday_first_departure_created'"),'1');
+const noDuplicate=JSON.parse(actorQuery(manager,
+  "SELECT public.preview_next_workday_first_departure('"+createSource+"',1)"));
+assert.equal(noDuplicate.can_create,false);
+const duplicate=await asyncSql("BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='"+
+  manager+"'; SELECT public.create_next_workday_first_departure('"+createSource+
+  "',1,'2026-12-05'::date); COMMIT;");
+check(duplicate.code!==0,'A duplicate first-departure create must fail');
+assert.equal(command("SELECT count(*) FROM public.routes WHERE driver_id='"+driver+
+  "' AND planned_date='2026-12-05' AND departure_id IS NULL"),'1');
+console.log('OK: financial rollback, concurrent batch, 2nd departure transfer, audit, ISO Sunday, calendar conflicts and standalone next-day first-departure creation.');
