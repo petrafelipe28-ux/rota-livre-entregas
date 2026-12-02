@@ -19,7 +19,7 @@ test('gestor pode abrir a demonstração de transferência e consultar a prévia
   await routeSelector.selectOption(draftId!);
 
   const transfer = page.getByRole('button', {
-    name: 'Mover para a 1ª saída do próximo dia de trabalho',
+    name: 'Mover entregas para o próximo dia de trabalho',
   });
   await expect(transfer).toBeEnabled();
   await transfer.click();
