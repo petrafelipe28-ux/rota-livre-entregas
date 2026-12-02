@@ -447,8 +447,9 @@ export class DemoStore {
   private mutate(name: string, a: Record<string, unknown>): unknown {
     if (name === 'get_driver_work_calendar') {
       this.manager();
-      return structuredClone(this.state.calendars?.[String(a.p_driver)]
-        ?? { weekdays: [], exceptions: [] });
+      const calendar = this.state.calendars?.[String(a.p_driver)];
+      return structuredClone({ version: calendar?.version ?? 0,
+        weekdays: calendar?.weekdays ?? [], exceptions: calendar?.exceptions ?? [] });
     }
     if (name === 'preview_next_workday_transfer') {
       this.manager();
@@ -522,11 +523,18 @@ export class DemoStore {
         throw new Error('Agenda inválida.');
       }
       this.state.calendars ??= {};
+      const previousVersion = this.state.calendars[route.driver_id]?.version ?? 0;
+      if (a.p_expected_version !== undefined && a.p_expected_version !== null &&
+        a.p_expected_version !== previousVersion) {
+        throw new Error('Agenda alterada por outro gestor. Recarregue antes de salvar.');
+      }
       this.state.calendars[route.driver_id] = {
+        version: previousVersion + 1,
         weekdays: [...weekdays],
         exceptions: structuredClone(exceptions),
       };
-      this.event(route.id, 'driver_calendar_saved', { driver: route.driver_id });
+      this.event(route.id, 'driver_calendar_saved', { driver: route.driver_id,
+        version: previousVersion + 1 });
       return null;
     }
     if (name === 'transfer_deliveries_next_workday') {
