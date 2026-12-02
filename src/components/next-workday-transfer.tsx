@@ -5,7 +5,7 @@ import { rpc } from '@/lib/supabase';
 import { Busy, Modal } from './ui';
 
 type ExceptionDay = { date: string; working: boolean; reason: string };
-type CalendarResult = { weekdays: number[]; exceptions: ExceptionDay[] };
+type CalendarResult = { version: number; weekdays: number[]; exceptions: ExceptionDay[] };
 type Target = { id: string; name: string; version: number };
 type Preview = {
   source: string; source_version: number; driver: string;
@@ -41,7 +41,7 @@ export default function NextWorkdayTransfer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [editingCalendar, setEditingCalendar] = useState(false);
-  const [calendar, setCalendar] = useState<CalendarResult>({ weekdays: [], exceptions: [] });
+  const [calendar, setCalendar] = useState<CalendarResult>({ version: 0, weekdays: [], exceptions: [] });
   const [exceptionDate, setExceptionDate] = useState('');
   const [exceptionWorking, setExceptionWorking] = useState(false);
   const [exceptionReason, setExceptionReason] = useState('');
@@ -76,6 +76,7 @@ export default function NextWorkdayTransfer({
       const result = await rpc('get_driver_work_calendar', { p_driver: route.driver_id });
       const record = result as CalendarResult;
       setCalendar({
+        version: Number.isInteger(record?.version) ? record.version : 0,
         weekdays: Array.isArray(record?.weekdays) ? record.weekdays : [],
         exceptions: Array.isArray(record?.exceptions) ? record.exceptions : [],
       });
@@ -98,6 +99,7 @@ export default function NextWorkdayTransfer({
         p_route: route.id,
         p_weekdays: [...calendar.weekdays].sort((a, b) => a - b),
         p_exceptions: calendar.exceptions,
+        p_expected_version: calendar.version,
       });
       setEditingCalendar(false);
       setPreview(null);
