@@ -40,6 +40,7 @@ import { operationDrivers } from '@/lib/driver-operation';
 import { buildDepartureGroups, departureLabel, departureMapItems, routeOriginLabels } from '@/lib/delivery-departures';
 import Auth from './auth';
 import RoutePanel from './route-panel';
+import NextWorkdayTransfer from './next-workday-transfer';
 import DeliveryOperations from './delivery-operations';
 import DriverDepartureSummary from './first-departure-summary';
 import DeliveryDepartures from './delivery-departures';
@@ -456,6 +457,9 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     );
   const manager = profile.role === 'manager',
     driverCount = drivers.filter((d) => d.role === 'driver' && d.active).length;
+  const demoNextWorkdaySource = demo && manager
+    ? (routes.find((r) => r.state === 'planned' && !r.released) ?? routes[0])
+    : undefined;
   const names: Record<Page, string> = {
     overview: 'Visão geral',
     routes: manager ? 'Rotas de entrega' : 'Minhas entregas',
@@ -697,7 +701,12 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   </a>
                 ) : (
                   <div className="actions">
-                    <button type="button" className="btn primary"
+                    {demoNextWorkdaySource && (
+                      <NextWorkdayTransfer route={demoNextWorkdaySource}
+                        items={deliveries.filter((d) => d.route_id === demoNextWorkdaySource.id)}
+                        onRefresh={refresh} notify={notify} createOnly />
+                    )}
+                    <button type="button" className="btn secondary"
                       disabled={!routes.some((r) => r.state === 'planned' && !r.released)}
                       onClick={() => {
                         const draft = routes.find((r) => r.state === 'planned' && !r.released);
@@ -714,8 +723,9 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
               </div>
               {!isGuarulhosPilot() && (
                 <p className="muted">
-                  O primeiro botão abre diretamente a rota planejada com a ação de transferência
-                  ao lado de Histórico; o segundo abre a planilha de duas colunas.
+                  Use “Criar 1ª saída” para abrir imediatamente a confirmação de uma rota
+                  vazia no próximo dia de trabalho. “Testar próximo dia” abre a rota
+                  para selecionar e transferir entregas. A importação é separada.
                 </p>
               )}
             </section>
