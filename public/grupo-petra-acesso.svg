@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 315 82" role="img" aria-label="Grupo Petra" shape-rendering="geometricPrecision" text-rendering="geometricPrecision">
+  <path fill="#f3dfb1" d="M8 19C9 13 15 11 22 12c7 1 15 1 22 0 7-1 13 1 14 7-3 11-13 14-25 14S11 30 8 19Z"/>
+  <path fill="#d48b36" d="M5 45c4-10 14-16 28-16s24 6 28 16c2 5-1 9-8 9H13c-7 0-10-4-8-9Z"/>
+  <path fill="#d5bb77" d="M0 70c4-12 17-19 33-19s29 7 33 19c2 6-2 9-9 9H9c-7 0-11-3-9-9Z"/>
+  <text x="87" y="68" fill="#fffaf2" font-family="Arial, sans-serif" font-size="65" font-weight="300" letter-spacing="-3">Petra</text>
+  <text x="218" y="20" fill="#fffaf2" font-family="Arial, sans-serif" font-size="17">grupo</text>
+</svg>

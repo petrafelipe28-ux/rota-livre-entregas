@@ -51,7 +51,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
         <div className="auth-brand">
           {/* A marca existente é compartilhada com o restante do sistema. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/grupo-petra.png" alt="Grupo Petra" />
+          <img src="/grupo-petra-acesso.svg" alt="Grupo Petra" />
           <span className="auth-brand-rule" />
           <div className="auth-product"><Truck aria-hidden="true" /><strong>Rotas</strong></div>
           <span className="auth-product-caption">SOFTWARE LOGÍSTICO</span>
