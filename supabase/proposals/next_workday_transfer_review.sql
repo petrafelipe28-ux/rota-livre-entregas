@@ -45,8 +45,12 @@ CREATE TABLE private.driver_work_exceptions (
   driver_id uuid NOT NULL REFERENCES private.driver_work_schedules(driver_id) ON DELETE CASCADE,
   work_date date NOT NULL,
   is_working boolean NOT NULL,
+  kind text NOT NULL CHECK(kind IN ('off','holiday','working')),
   reason text NOT NULL DEFAULT '',
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid NOT NULL REFERENCES public.profiles(id),
   PRIMARY KEY(driver_id,work_date),
+  CONSTRAINT work_kind_consistent CHECK(is_working = (kind='working')),
   CONSTRAINT exception_reason_length CHECK(length(reason)<=200)
 );
 CREATE INDEX driver_work_exceptions_date_idx ON private.driver_work_exceptions(work_date);
@@ -90,7 +94,7 @@ BEGIN
     'version', coalesce(current_version,0),
     'weekdays',coalesce(to_jsonb(week),'[]'::jsonb),
     'exceptions',coalesce((
-      SELECT jsonb_agg(jsonb_build_object('date',work_date,'working',is_working,'reason',reason) ORDER BY work_date)
+      SELECT jsonb_agg(jsonb_build_object('date',work_date,'working',is_working,'kind',kind,'reason',reason) ORDER BY work_date)
       FROM private.driver_work_exceptions WHERE driver_id=p_driver
     ),'[]'::jsonb)
   );
@@ -105,6 +109,7 @@ DECLARE
   item jsonb;
   day_date date;
   day_work boolean;
+  day_kind text;
   day_reason text;
   current_version integer;
 BEGIN
@@ -145,10 +150,16 @@ BEGIN
     THEN RAISE EXCEPTION 'Exceção de calendário inválida'; END IF;
     day_date := (item->>'date')::date;
     day_work := (item->>'working')::boolean;
+    day_kind := coalesce(item->>'kind', CASE WHEN day_work THEN 'working' ELSE 'off' END);
+    IF day_kind NOT IN ('off','holiday','working')
+       OR day_work IS DISTINCT FROM (day_kind='working') THEN
+      RAISE EXCEPTION 'Tipo da exceção incompatível com a agenda';
+    END IF;
     day_reason := coalesce(item->>'reason','');
     IF length(day_reason)>200 THEN RAISE EXCEPTION 'Motivo da exceção muito longo'; END IF;
-    INSERT INTO private.driver_work_exceptions(driver_id,work_date,is_working,reason)
-      VALUES(source.driver_id,day_date,day_work,day_reason);
+    INSERT INTO private.driver_work_exceptions(
+      driver_id,work_date,is_working,kind,reason,updated_by)
+      VALUES(source.driver_id,day_date,day_work,day_kind,day_reason,auth.uid());
   END LOOP;
   INSERT INTO public.events(route_id,actor_id,kind,data)
     VALUES(source.id,auth.uid(),'driver_calendar_saved',
