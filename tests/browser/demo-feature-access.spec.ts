@@ -15,10 +15,28 @@ test('atalhos da demo abrem a rota planejada e a planilha diretamente', async ({
   await page.getByRole('button', { name: 'Testar próximo dia de trabalho' }).click();
   await expect(page.getByText('Rota em preparação', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('button', {
-    name: 'Mover para a 1ª saída do próximo dia de trabalho',
+    name: 'Mover entregas para o próximo dia de trabalho',
   })).toBeVisible();
 
   await page.getByRole('button', { name: 'Testar importação CEP + motorista' }).click();
   await expect(page.getByRole('heading', { name: 'CEP + motorista' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Baixar modelo CSV' })).toBeVisible();
+});
+
+
+test('cria primeira saída do próximo dia sem selecionar entregas e impede duplicata', async ({ page }) => {
+  await page.goto('/demo/transferencia');
+  await page.getByRole('button', { name: 'Criar 1ª saída do próximo dia de trabalho' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Criar a 1ª saída do próximo dia' })).toBeVisible();
+  await expect(page.getByText('Data de destino:')).toBeVisible();
+  await expect(page.getByText('Não existe outra primeira saída nessa data.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Confirmar e criar 1ª saída' })).toBeDisabled();
+  await page.getByRole('checkbox', {
+    name: 'Confirmo a criação da 1ª saída para esta data e este motorista.',
+  }).check();
+  await page.getByRole('button', { name: 'Confirmar e criar 1ª saída' }).click();
+  await expect(page.getByText(/1ª saída criada para/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Criar 1ª saída do próximo dia de trabalho' }).first().click();
+  await expect(page.getByText(/Nenhuma rota duplicada será criada/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Confirmar e criar 1ª saída' })).toHaveCount(0);
 });
