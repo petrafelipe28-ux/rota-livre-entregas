@@ -40,7 +40,7 @@ test('next-workday SQL proposal in an isolated PGlite database', async (t) => {
       // The real preflight requires the installed 013 fiscal guard.
       // The mock uses a no-op guard; the real-catalogue/Postgres17 tests
       // separately exercise the unmodified approved financial functions.
-      "create function private.guard_invoice_edit_capacity() returns trigger language plpgsql security definer set search_path='' as $ begin return new; end $;",
+      "create function private.guard_invoice_edit_capacity() returns trigger language plpgsql security definer set search_path='' as $$ begin return new; end $$;",
       'drop index if exists public.unique_nfe;',
     ].join('\n'));
     await pg.exec(await readFile(
