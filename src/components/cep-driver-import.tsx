@@ -1,8 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, Upload } from 'lucide-react';
 import type { Profile } from '@/lib/types';
+import { db, rpc } from '@/lib/supabase';
+import { isDemo } from '@/lib/demo';
 import { parseFile, type RawRow } from '@/lib/imports';
 import {
   cepDriverCsv,
@@ -29,6 +31,10 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [history, setHistory] = useState<Array<{ id: string; filename: string; row_count: number; created_at: string }>>([]);
+  const [savedId, setSavedId] = useState('');
+  const [historyError, setHistoryError] = useState('');
+  const demo = isDemo();
   const headers = rows.length ? Object.keys(rows[0]) : [];
   const preview = useMemo(
     () => reviewCepDriverRows(rows, mapping, drivers),
@@ -45,11 +51,50 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
     return [...count].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
   }, [preview]);
 
+  const refreshHistory = useCallback(async () => {
+    if (isDemo()) return;
+    const { data, error: readError } = await db()
+      .from('cep_driver_import_batches')
+      .select('id,filename,row_count,created_at')
+      .order('created_at', { ascending: false })
+      .limit(10);
+    if (readError) throw new Error('Não foi possível consultar os planejamentos salvos.');
+    setHistory(data ?? []);
+  }, []);
+
+  useEffect(() => {
+    if (demo) return;
+    void refreshHistory().catch((reason: unknown) => {
+      setHistoryError(reason instanceof Error ? reason.message : 'Falha ao consultar o histórico.');
+    });
+  }, [demo, refreshHistory]);
+
+  async function savePlan() {
+    if (demo || !allValid || busy) return;
+    setError('');
+    setBusy(true);
+    try {
+      const id = await rpc('save_cep_driver_import', {
+        p_filename: fileName,
+        p_rows: preview.map((row) => ({ cep: row.cep, driver_id: row.driverId })),
+      });
+      if (typeof id !== 'string') throw new Error('O banco não confirmou o planejamento.');
+      setSavedId(id);
+      await refreshHistory();
+      setHistoryError('');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Não foi possível salvar no Supabase.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function load(file: File | undefined) {
     if (!file) return;
     setError('');
     setRows([]);
     setFileName('');
+    setSavedId('');
     if (!/\.(csv|xlsx)$/i.test(file.name)) {
       setError('Escolha uma planilha CSV ou Excel (.xlsx).');
       return;
@@ -87,8 +132,10 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
       </div>
       <div className="notice info">
         Esta fase confere CEPs e associa nomes aos motoristas ativos. <strong>Não cria entregas,
-        rotas nem notas fiscais e não altera limites financeiros.</strong> Nenhum registro é
-        enviado ao Supabase; após a conferência você pode baixar a lista normalizada.
+        rotas nem notas fiscais e não altera limites financeiros.</strong>{' '}
+        {demo ? 'Na demonstração, os dados não são enviados ao Supabase.' :
+          'No acesso real, o gestor pode salvar este planejamento separado no Supabase.'}
+        {' '}Após a conferência, você pode baixar a lista normalizada.
       </div>
       <div className="panel import-card">
         <label className="upload-zone">
@@ -160,8 +207,14 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
             </div>
             <div className="actions">
               <button type="button" className="btn secondary" onClick={() => {
-                setRows([]); setMapping({ cep: '', driver: '' }); setFileName(''); setError('');
+                setRows([]); setMapping({ cep: '', driver: '' }); setFileName(''); setError(''); setSavedId('');
               }}>Trocar planilha</button>
+              {!demo && (
+                <button type="button" className="btn primary" disabled={!allValid || busy || Boolean(savedId)}
+                  onClick={() => void savePlan()}>
+                  {savedId ? 'Planejamento salvo' : busy ? 'Salvando…' : 'Salvar planejamento no Supabase'}
+                </button>
+              )}
               <button type="button" className="btn primary" disabled={!allValid}
                 onClick={() => {
                   try {
@@ -173,9 +226,26 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
                 <Download size={17} /> Baixar lista conferida
               </button>
             </div>
+            {savedId && <p role="status" className="notice info">Planejamento registrado no Supabase com sucesso. Identificador: {savedId}</p>}
           </>
         )}
       </div>
+      {!demo && (
+        <div className="panel import-card">
+          <h3>Últimos planejamentos salvos</h3>
+          {historyError && <p role="alert">{historyError}</p>}
+          {!history.length && !historyError && <p>Não há planejamentos registrados.</p>}
+          {history.length > 0 && (
+            <div className="table-wrap"><table>
+              <thead><tr><th>Arquivo</th><th>Registros</th><th>Data</th></tr></thead>
+              <tbody>{history.map((item) => (
+                <tr key={item.id}><td>{item.filename}</td><td>{item.row_count}</td>
+                <td>{new Date(item.created_at).toLocaleString('pt-BR')}</td></tr>
+              ))}</tbody>
+            </table></div>
+          )}
+        </div>
+      )}
     </section>
   );
 }
