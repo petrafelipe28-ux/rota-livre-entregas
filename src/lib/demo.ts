@@ -520,7 +520,10 @@ export class DemoStore {
         weekdays.some((x) => !Number.isInteger(x) || x < 1 || x > 7) ||
         new Set(weekdays).size !== weekdays.length ||
         !Array.isArray(exceptions) || exceptions.length > 128 ||
-        new Set(exceptions.map((x) => x.date)).size !== exceptions.length) {
+        new Set(exceptions.map((x) => x.date)).size !== exceptions.length ||
+        exceptions.some((entry) => entry.kind !== undefined &&
+          (!['off', 'holiday', 'working'].includes(entry.kind) ||
+            entry.working !== (entry.kind === 'working')))) {
         throw new Error('Agenda inválida.');
       }
       this.state.calendars ??= {};
