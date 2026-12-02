@@ -1,6 +1,7 @@
 'use client';
 import { pilotPage } from '@/lib/guarulhos-pilot';
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   ArrowRight,
   ShieldCheck,
@@ -15,6 +16,7 @@ import { db, configured } from '@/lib/supabase';
 import { demoStore, DEMO_MANAGER } from '@/lib/demo';
 import { Logo, Field, Busy } from './ui';
 import './auth-redesign.css';
+const Topography = dynamic(() => import('./react-bits-topography/Topography'), { ssr: false });
 export default function Auth({ demo = false }: { demo?: boolean }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -42,6 +44,10 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
   return (
     <div className="auth-page">
       <section className="auth-story">
+        <div className="auth-topography" aria-hidden="true">
+          <Topography color="#d5a15e" lineCount={20} lineWidth={1} speed={0.08} morph={0.05}
+            glow={0.15} depthOfField={0.2} fog={0.4} mouseInteraction={false} intro={false} dpr={1} />
+        </div>
         <div className="auth-brand">
           {/* A marca existente é compartilhada com o restante do sistema. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
