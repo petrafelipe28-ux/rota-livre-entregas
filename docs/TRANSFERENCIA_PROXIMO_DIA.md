@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-O gestor seleciona de 1 a 100 entregas **pendentes** da rota e solicita transferência **manual** para a primeira saída do próximo dia de trabalho do **mesmo motorista**. Não há redirecionamento automático entre datas.
+O gestor seleciona de 1 a 100 entregas **pendentes** de qualquer saída ainda planejada e não liberada (1ª, 2ª, 3ª etc.) e solicita transferência **manual** para a primeira saída do próximo dia de trabalho do **mesmo motorista**. Não há redirecionamento automático entre datas.
 
 A primeira saída usa \`routes.departure_id IS NULL\`. Outras saídas usam \`delivery_departures\` e não são destinos desta operação.
 
@@ -44,6 +44,7 @@ São preservados os UUIDs, notas, valores, endereços e outros dados da entrega.
 - SQL simulado em PGlite: capacidade, deduplicação e rollback.
 - SQL financeiro real: fixture imutável do v2 com SHA-256 \`c664aff41bc2eac850edd268da3df2d1a592b0fe97bb1f63272f574ee9eb77d9\`.
 - PostgreSQL 17 descartável: teste com duas sessões concorrentes, bloqueio por limite, rollback, transferência de três entregas e seis eventos.
+- PostgreSQL 17 descartável: transferência adicional de entrega da **2ª saída de hoje para a 1ª saída do próximo dia de trabalho**, com data prevista e auditoria preservadas.
 
 **Atenção:** o instalador v2 real possui pré-verificações específicas para o catálogo de produção. Nos testes descartáveis sobre a branch HML mais antiga, utiliza-se somente o corpo SQL financeiro extraído da cópia verificada; **não são alterados, removidos nem executados novamente os pré-requisitos em produção**. O teste de integração não deve ser confundido com autorização de instalação.
 
