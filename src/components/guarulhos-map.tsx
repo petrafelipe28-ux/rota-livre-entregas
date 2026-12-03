@@ -291,6 +291,7 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
       )}
 
       <div className="guarulhos-offline">
+        {offline && <span role="status">Modo offline</span>}
         {progress && (
           <label>
             Preparação do mapa
@@ -302,6 +303,7 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
         <button
           type="button"
           className="btn secondary"
+          aria-label="Verificar atualização do mapa"
           disabled={offline || !!progress || checking}
           onClick={verify}
         >
@@ -325,6 +327,7 @@ export default function GuarulhosMap({ items, selected, nextId, onSelect, center
           <button
             type="button"
             className="btn secondary"
+            aria-label="Apagar mapa offline"
             disabled={!!progress || checking}
             onClick={remove}
           >

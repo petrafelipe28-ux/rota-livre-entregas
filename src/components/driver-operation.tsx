@@ -9,7 +9,7 @@ import {
   type DriverOperationResponse,
 } from '@/lib/driver-operation';
 import { verifiedDeliveryCoordinates } from '@/lib/driver-routes';
-import NextWorkdayTransfer from './next-workday-transfer';
+import NextDayAgenda from './next-day-agenda';
 import { rpc } from '@/lib/supabase';
 import type { Delivery, DriverOperationData, Profile, Route } from '@/lib/types';
 import DeliveryInformation from './delivery-information';
@@ -119,8 +119,6 @@ export default function DriverOperation({ driver, routes, deliveries, date, acti
     group.sequenceSource && visibleToDriver.has(delivery.id) ? { ...delivery, position: index + 1 } : delivery) ?? [], [group, visibleToDriver]);
   const detail = displayed.find((delivery) => delivery.id === selected);
   const selectedRoute = detail && driverRoutes.find((route) => route.id === detail.route_id);
-  const sourceForNextDay = driverRoutes.find((route) => route.state === 'planned' && !route.released)
-    ?? driverRoutes[0];
   useEffect(() => { if (active) heading.current?.focus(); }, [active]);
   useEffect(() => {
     if (!active) return;
@@ -189,12 +187,9 @@ export default function DriverOperation({ driver, routes, deliveries, date, acti
           </Field>}
         </div>
       </div>
-      {sourceForNextDay && (
+      {operation && (group?.date || date) && (
         <div className="next-day-driver-action">
-          <NextWorkdayTransfer route={sourceForNextDay}
-            items={deliveries.filter((delivery) => delivery.route_id === sourceForNextDay.id)}
-            onRefresh={refresh} notify={setFirstDepartureNotice} createOnly />
-          <span>A nova rota será a primeira saída planejada do próximo dia de trabalho.</span>
+          <NextDayAgenda key={`${driver.id}:${group?.date || date}`} groups={groups} driverId={driver.id} driverName={driver.name} date={group?.date || date} onRefresh={refresh} notify={setFirstDepartureNotice} />
           {firstDepartureNotice && <p role="status" className="notice success">{firstDepartureNotice}</p>}
         </div>
       )}

@@ -39,7 +39,6 @@ import { operationDrivers } from '@/lib/driver-operation';
 import { buildDepartureGroups, departureLabel, departureMapItems, routeOriginLabels } from '@/lib/delivery-departures';
 import Auth from './auth';
 import RoutePanel from './route-panel';
-import NextWorkdayTransfer from './next-workday-transfer';
 import DeliveryOperations from './delivery-operations';
 import DriverDepartureSummary from './first-departure-summary';
 import DeliveryDepartures from './delivery-departures';
@@ -724,17 +723,12 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   </p>
                 </div>
                 <div className="actions">
-                    {demoNextWorkdaySource && (
-                      <NextWorkdayTransfer route={demoNextWorkdaySource}
-                        items={deliveries.filter((d) => d.route_id === demoNextWorkdaySource.id)}
-                        onRefresh={refresh} notify={notify} createOnly />
-                    )}
                     <button type="button" className="btn secondary"
                       disabled={!demoNextWorkdaySource}
                       onClick={() => {
                         if (demoNextWorkdaySource) changePage('routes', demoNextWorkdaySource.id);
                       }}>
-                      Transferir entregas para o próximo dia
+                      Abrir rota do motorista
                     </button>
                     <button type="button" className="btn secondary"
                       onClick={() => changePage('import')}>

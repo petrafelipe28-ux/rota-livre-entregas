@@ -6,6 +6,7 @@ import {
   cepDriverCsv,
   cepDriverTemplateCsv,
   reviewCepDriverRows,
+  readCepDriverFile,
   suggestCepDriverMapping,
 } from '../src/lib/cep-driver-import';
 
@@ -80,9 +81,29 @@ test('CSV export escapes formula-like names and model contains only two columns'
 
 test('row limit and missing mappings are rejected', () => {
   assert.throws(() => reviewCepDriverRows(
-    Array.from({ length: 1001 }, () => ({ CEP: '01001000', Motorista: 'Ana Lima' })),
-    { cep: 'CEP', driver: 'Motorista' }, drivers), /1.000/);
+    Array.from({ length: 50001 }, () => ({ CEP: '01001000', Motorista: 'Ana Lima' })),
+    { cep: 'CEP', driver: 'Motorista' }, drivers), /50.000/);
   const preview = reviewCepDriverRows([{ X: '01001000', Y: 'Ana Lima' }],
     { cep: '', driver: '' }, drivers);
   assert.match(preview[0].errors.join(' '), /Associe/);
+});
+
+for (const size of [1000,5000,10000,50000]) test(`leitura e conferência de ${size} registros XLSX`,async()=>{
+  const book=new Workbook();
+  book.addWorksheet('Instruções').addRow(['Outros']);
+  const sheet=book.addWorksheet('Dados');
+  sheet.addRow(['Motorista','CEP','Extra']);
+  for(let i=0;i<size;i++) sheet.addRow(['Ana Lima',i+7000000,'ignorado']);
+  sheet.getCell('F2').value='residual';
+  const file=new File([await book.xlsx.writeBuffer()],'planejamento.xlsx');
+  const result=await readCepDriverFile(file,'Dados');
+  assert.equal(result.rows.length,size);
+  const review=reviewCepDriverRows(result.rows,suggestCepDriverMapping(Object.keys(result.rows[0])),drivers);
+  assert.equal(review[0].cep,'07000000');
+  assert.ok(review.every(row=>row.errors.length===0));
+});
+
+test('identifica todos os CEPs duplicados',()=>{
+  const rows=reviewCepDriverRows([{CEP:'01001000',Motorista:'Ana Lima'},{CEP:'01001-000',Motorista:'Ana Lima'}],{cep:'CEP',driver:'Motorista'},drivers);
+  assert.ok(rows.every(row=>row.errors.some(error=>error.includes('duplicado'))));
 });

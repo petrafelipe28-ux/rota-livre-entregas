@@ -12,30 +12,30 @@ test('indicadores, filtros, perfis e mapa da demonstração', async ({ page }) =
   await expect(cards).toHaveCount(0);
   await page.getByRole('button', { name: 'Ver mapa', exact: true }).click();
   await expect(map).toBeVisible();
-  await expect(cards).toHaveCount(3);
+  await expect(cards).toHaveCount(4);
   const driverValues = await cards.locator('strong').allTextContents();
   const waves = page.getByLabel('Selecionar saída no mapa').filter({visible:true}).first();
   await waves.selectOption({ index: 1 });
-  await expect(cards).toHaveCount(3);
+  await expect(cards).toHaveCount(4);
   await page.getByRole('button', {name:'Voltar às minhas entregas'}).filter({visible:true}).first().click();
   await expect(cards).toHaveCount(0);
   await profile.selectOption('demo-manager');
   await expect(map).toBeVisible();
-  await expect(cards).toHaveCount(4);
-  for (const [i, label] of ['Total das NFs','1ª saída','2ª saída','Total de entregas'].entries()) {
+  await expect(cards).toHaveCount(5);
+  for (const [i, label] of ['Total das NFs','1ª saída','2ª saída','Total de entregas','3ª saída'].entries()) {
     await expect(cards.nth(i)).toContainText(label);
     const value = cards.nth(i).locator('strong');
     await expect(value).toHaveCSS('white-space','nowrap');
     expect(await value.evaluate(el => el.scrollWidth <= el.parentElement!.clientWidth)).toBeTruthy();
   }
   await page.locator('.overview-control select').selectOption('completed');
-  await expect(cards.last().locator('strong')).toHaveText('0');
+  await expect(cards.filter({hasText:'Total de entregas'}).locator('strong')).toHaveText('0');
   await page.locator('.overview-control select').selectOption('all');
   await page.locator('.overview-control summary').click();
   await page.getByLabel('De', {exact:true}).fill('2099-01-01');
-  await expect(cards.last().locator('strong')).toHaveText('0');
+  await expect(cards.filter({hasText:'Total de entregas'}).locator('strong')).toHaveText('0');
   await page.getByRole('button',{name:'Limpar período'}).click();
-  await expect(cards).toHaveCount(4);
+  await expect(cards).toHaveCount(5);
   await page.locator('.overview-control summary').click();
   const menu = page.getByRole('button',{name:'Abrir menu'});
   if (await menu.isVisible()) await menu.click();

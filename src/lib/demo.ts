@@ -3,6 +3,7 @@ import type { Delivery, DeliveryDeparture, DepartureOrder, DepartureRequest, Dri
 import { duplicateKeys, type ImportRow } from './imports';
 import { samePlanningDay } from './driver-routes';
 import { nextDriverWorkday, type DriverWorkCalendar } from './driver-work-calendar';
+import { nextCalendarDay } from './next-calendar-day';
 import { buildDepartureGroups, departureRouteVersions, editableDepartureDeliveries } from './delivery-departures';
 import { invoiceCents, summarizeDepartures } from './first-departure-summary';
 import { guarulhosOnline, isGuarulhosPilot, offlineDepartureMessage, pilotOperations, pilotProfile, pilotSnapshot } from './guarulhos-pilot';
@@ -197,8 +198,10 @@ export function seedGuarulhosDemo(): DemoState {
   const wave = { id: 'demo-guarulhos-wave-2', driver_id: first.driver_id, planned_date: first.planned_date,
     number: 2, released_at: null, released_by: null, version: 1 };
   const second = { ...first, id: 'demo-guarulhos-route-2', origin_route_id: first.id, departure_id: wave.id, released: false };
-  state.routes = [first, second, bruno];
-  state.delivery_departures = [wave];
+  const thirdWave = { ...wave, id:'demo-guarulhos-wave-3', number:3 };
+  const third = { ...first, id:'demo-guarulhos-route-3', origin_route_id:first.id, departure_id:thirdWave.id, released:false };
+  state.routes = [first, second, third, bruno];
+  state.delivery_departures = [wave, thirdWave];
   state.events = state.events.filter((event) => event.route_id === first.id || event.route_id === bruno.id);
   const stops = [
     'Centro', 'Vila Galvão', 'Taboão', 'Centro', 'Cumbica', 'Bonsucesso',
@@ -206,9 +209,9 @@ export function seedGuarulhosDemo(): DemoState {
   ] as const;
   state.deliveries = state.deliveries.filter((delivery) => delivery.route_id === first.id || delivery.route_id === bruno.id)
     .map((delivery, index) => {
-      const future = index === 4 || index === 5;
-      return { ...delivery, route_id: future ? second.id : delivery.route_id,
-        position: future ? index - 3 : delivery.position, district: stops[index], lat: null, lng: null,
+      const future = index === 4, thirdStop=index===5;
+      return { ...delivery, route_id: future ? second.id : thirdStop ? third.id : delivery.route_id,
+        position: future || thirdStop ? 1 : delivery.position, district: stops[index], lat: null, lng: null,
         address_verified: false, address_note: 'Pedido fictício sem ponto de entrega georreferenciado.',
         address: `Endereço fictício ${index + 1}, somente para consulta`, city: 'Guarulhos' };
     });
@@ -220,7 +223,8 @@ export function seedGuarulhosDemo(): DemoState {
   }
   state.departureOrders = [
     { driver_id: first.driver_id, planned_date: first.planned_date, departure_id: null, delivery_ids: saved, source: 'manual' },
-    { driver_id: first.driver_id, planned_date: first.planned_date, departure_id: wave.id, delivery_ids: [id(4), id(5)], source: 'manual' },
+    { driver_id: first.driver_id, planned_date: first.planned_date, departure_id: wave.id, delivery_ids: [id(4)], source: 'manual' },
+    { driver_id: first.driver_id, planned_date: first.planned_date, departure_id: thirdWave.id, delivery_ids: [id(5)], source: 'manual' },
   ];
   state.actor = first.driver_id;
   return state;
@@ -436,9 +440,10 @@ export class DemoStore {
       'save_driver_work_calendar',
       'create_next_workday_first_departure',
       'transfer_deliveries_next_workday',
+      'create_next_day_selected_routes',
     ].includes(name);
     const pilotMove = this.pilot && name === 'move_delivery_to_next_departure';
-    if (pilotMove && navigator.onLine === false) throw new Error(offlineDepartureMessage);
+    if ((pilotMove || (this.pilot && name === 'create_next_day_selected_routes')) && navigator.onLine === false) throw new Error(offlineDepartureMessage);
     const savedOperations = (pilotMove || pilotPlanning) && this.storage?.getItem(pilotOperations);
     if (savedOperations) this.state = { ...this.readGuarulhosOperations(), actor: this.state.actor };
     const previous = structuredClone(this.state);
@@ -455,6 +460,35 @@ export class DemoStore {
     }
   }
   private mutate(name: string, a: Record<string, unknown>): unknown {
+    if (name === 'get_next_day_route_units') {
+      this.manager();
+      const ids=Array.isArray(a.p_routes)?a.p_routes:[];
+      return this.state.routes.filter(r=>ids.includes(r.id)).map(r=>({route_id:r.id,unit_id:'demo-unit',unit_name:'Unidade fictícia'}));
+    }
+    if (name === 'list_operational_units') { this.manager(); return [{id:'demo-unit',name:'Unidade fictícia'}]; }
+    if (name === 'create_next_day_selected_routes') {
+      this.manager();
+      const ids=Array.isArray(a.p_ids)?a.p_ids as string[]:[];
+      if (!ids.length || new Set(ids).size!==ids.length || a.p_unit!=='demo-unit') throw new Error('Seleção inválida.');
+      const versions=a.p_versions as Record<string,number>,driver=String(a.p_driver),day=String(a.p_source_date),destination=nextCalendarDay(day);
+      const selected=ids.map(id=>this.state.deliveries.find(d=>d.id===id));
+      if(selected.some(d=>!d || d.status!=='pending'))throw new Error('Entrega indisponível.');
+      const routes=selected.map(d=>this.state.routes.find(r=>r.id===d!.route_id));
+      if(routes.some(r=>!r||r.driver_id!==driver||r.planned_date!==day||r.state!=='planned'||r.released||r.version!==versions?.[r.id]))throw new Error('Rotas ou versões inválidas.');
+      if(routes.some(r=>r?.departure_id && !this.state.delivery_departures.some(w=>w.id===r.departure_id&&[2,3].includes(w.number)&&!w.released_at)))throw new Error('Saída de origem indisponível.');
+      const third=this.state.routes.filter(r=>r.driver_id===driver&&r.planned_date===day&&this.state.delivery_departures.some(w=>w.id===r.departure_id&&w.number===3));
+      if(this.state.deliveries.some(d=>third.some(r=>r.id===d.route_id)&&d.status==='pending'&&!ids.includes(d.id)))throw new Error('Inclua todas as pendências da terceira saída.');
+      if(this.state.routes.some(r=>r.driver_id===driver&&r.planned_date===destination&&!r.departure_id))throw new Error('Já existe primeira saída para este dia.');
+      const cap=this.state.cargoLimits[driver]?.cents;
+      if(cap!=null&&invoiceCents(selected as Delivery[])>BigInt(cap))throw new Error('Saldo financeiro insuficiente.');
+      const source=routes[0]!, target:Route={id:crypto.randomUUID(),name:source.name+' · próximo dia',region:source.region,planned_date:destination,driver_id:driver,vehicle_id:source.vehicle_id,state:'planned',released:false,version:1,origin_number:Math.max(0,...this.state.routes.map(r=>r.origin_number??0))+1,departure_id:null,origin_route_id:null};
+      this.state.routes.push(target);
+      const operation=crypto.randomUUID();
+      selected.forEach((d,index)=>{const stop=d!,previous=stop.route_id;stop.route_id=target.id;stop.position=index+1;stop.scheduled_date=destination;this.event(previous,'next_workday_moved_out',{operation,target:target.id},stop.id);this.event(target.id,'next_workday_moved_in',{operation,source:previous},stop.id);});
+      for(const route of new Set(routes as Route[])){route.version++;this.state.deliveries.filter(d=>d.route_id===route.id).sort((x,y)=>x.position-y.position).forEach((d,i)=>{d.position=i+1;});}
+      target.version++;
+      return {operation,target:target.id,date:destination,count:ids.length};
+    }
     if (name === 'get_driver_work_calendar') {
       this.manager();
       const calendar = this.state.calendars?.[String(a.p_driver)];

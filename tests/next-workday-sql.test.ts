@@ -27,7 +27,9 @@ test('next-workday SQL proposal in an isolated PGlite database', async (t) => {
       await pg.exec(await readFile(new URL('../supabase/migrations/'+path,import.meta.url),'utf8'));
     await pg.exec([
       'alter table public.routes add column departure_id uuid;',
-      'create table public.delivery_departures(id uuid primary key default gen_random_uuid(),driver_id uuid,planned_date date,number integer,released_at timestamptz);',
+      'alter function public.create_route(text,text,date,uuid,uuid) set search_path = pg_catalog, public, pg_temp;',
+      'create table public.delivery_departures(id uuid primary key default gen_random_uuid(),driver_id uuid,planned_date date,number integer,released_at timestamptz,version integer not null default 1);',
+      'create table public.delivery_departure_requests(delivery_id uuid,status text);',
       'create table private.driver_cargo_limits(driver_id uuid primary key,limit_cents bigint);',
       'create function private.departure_invoice_values(p_driver uuid,p_date date,p_wave uuid) returns table(invoice_key text,amount numeric)',
       "language sql stable security definer set search_path='' as $$",
@@ -41,10 +43,14 @@ test('next-workday SQL proposal in an isolated PGlite database', async (t) => {
       // The mock uses a no-op guard; the real-catalogue/Postgres17 tests
       // separately exercise the unmodified approved financial functions.
       "create function private.guard_invoice_edit_capacity() returns trigger language plpgsql security definer set search_path='' as $$ begin return new; end $$;",
+      "create function private.guard_departure_capacity() returns trigger language plpgsql security definer set search_path='' as $$ begin return new; end $$;",
       'drop index if exists public.unique_nfe;',
     ].join('\n'));
     await pg.exec(await readFile(
       new URL('../supabase/proposals/next_workday_transfer_review.sql',import.meta.url),'utf8',
+    ));
+    await pg.exec(await readFile(
+      new URL('../supabase/migrations/20261202194056_next_day_selected_routes.sql',import.meta.url),'utf8',
     ));
     const manager = randomUUID(), driver = randomUUID();
     await pg.query('insert into auth.users(id,email) values($1,$2),($3,$4)',[
@@ -60,6 +66,29 @@ test('next-workday SQL proposal in an isolated PGlite database', async (t) => {
       }finally{await pg.exec('reset role');}
     }
     const routeCreate = "select public.create_route($1,'Centro',$2::date,$3::uuid,NULL::uuid) id";
+    await t.test('rascunho: transfere de duas rotas no banco simulado e bloqueia reenvio', async () => {
+      await pg.exec('begin');
+      try {
+      const day = '2026-12-10';
+      const first = (await as<{id:string}>(manager,routeCreate,['Primeira',day,driver])).rows[0].id;
+      const third = (await as<{id:string}>(manager,routeCreate,['Terceira',day,driver])).rows[0].id;
+      const assign='select public.assign_next_day_unit(NULL::uuid,$1,$2::uuid[],$3::jsonb) unit';
+      const unit=(await as<{unit:string}>(manager,assign,['Unidade fictícia',[first,third],JSON.stringify({[first]:1,[third]:1})])).rows[0].unit;
+      assert.equal((await as(manager,'select * from public.get_next_day_route_units($1::uuid[])',[ [first,third] ])).rows.length,2);
+      const wave = randomUUID();
+      await pg.query('insert into public.delivery_departures(id,driver_id,planned_date,number) values($1,$2,$3::date,3)',[wave,driver,day]);
+      await pg.query('update public.routes set departure_id=$1 where id=$2',[wave,third]);
+      const a=randomUUID(),b=randomUUID();
+      for (const [id,route] of [[a,first],[b,third]]) await pg.query(
+        "insert into public.deliveries(id,route_id,position,customer,address,postal_code,city,state,order_number,invoice_number,invoice_amount) values($1,$2,1,'Cliente fictício','Rua fictícia','01001000','São Paulo','SP',$3,$3,10)",[id,route,id]);
+      const versions = JSON.stringify({[first]:2,[third]:2});
+      const sql='select public.create_next_day_selected_routes($1::uuid,$2::date,$3::uuid,$4::uuid[],$5::jsonb) as result';
+      const result = await as<{result:{count:number;target:string}}>(manager,sql,[driver,day,unit,[a,b],versions]);
+      assert.equal(result.rows[0].result.count,2);
+      assert.equal((await pg.query<{n:number}>('select count(*)::int n from public.deliveries where id=any($1::uuid[]) and route_id=$2',[ [a,b],result.rows[0].result.target ])).rows[0].n,2);
+      await assert.rejects(as(manager,sql,[driver,day,unit,[a,b],versions]));
+      } finally { await pg.exec('rollback'); }
+    });
     const source=(await as<{id:string}>(manager,routeCreate,['Origem','2026-11-27',driver])).rows[0].id;
     const target=(await as<{id:string}>(manager,routeCreate,['Destino','2026-11-30',driver])).rows[0].id;
     const ids=[randomUUID(),randomUUID(),randomUUID()];

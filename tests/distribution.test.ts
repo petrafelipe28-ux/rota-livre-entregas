@@ -29,6 +29,9 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
     `);
     const folder = new URL('../supabase/migrations/', import.meta.url);
     for (const name of (await readdir(folder)).filter((file) => file.endsWith('.sql')).sort()) {
+      // This suite exercises the standalone 012 distribution baseline; the
+      // next-day migration requires the separate 012/013 financial fixture.
+      if (name === '20261202194056_next_day_selected_routes.sql') continue;
       const sql = await readFile(new URL(name, folder), 'utf8');
       if (name === '202611230010_direct_departure_moves.sql') {
         await t.test('uma falha ao instalar a migration 010 desfaz funções e políticas', async () => {
@@ -602,6 +605,46 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       assert.equal((await pg.query<{ allowed: boolean }>(
         "select has_function_privilege('anon','public.get_driver_operation(uuid)','execute') as allowed",
       )).rows[0].allowed, false);
+    });
+    await t.test('planejamento CEP conserva endereços conferidos e bloqueia divergência da cobertura', async()=>{
+      await pg.query(`insert into private.distribution_addresses(cep,state,city,address,district,lat,lng)
+        values('08008000','SP','guarulhos','rua de teste, 10','centro',-23.46,-46.53)`);
+      await rpc(manager,'save_delivery_coverage',null,null,JSON.stringify({...rule(driver,'08008000','08008000','Teste CEP'),city:'Guarulhos'}));
+      const plan=randomUUID();
+      await rpc(manager,'begin_cep_driver_plan',plan,'plan.xlsx','f'.repeat(64),'Dados',1);
+      await rpc(manager,'append_cep_driver_chunk',plan,0,JSON.stringify([{cep:'08008000',driver_id:other}]));
+      await rpc(manager,'activate_cep_driver_plan',plan);
+      const pending=await prepare([data('cep-plan-conflict',{postal_code:'08008000',city:'Guarulhos'})]);
+      assert.equal(decision((await items(pending))[0]).reason,'cep_driver_review');
+      await assert.rejects(rpc(manager,'approve_distribution',pending,1),/pendências/i);
+      const unknown=await prepare([data('cep-plan-unverified',{postal_code:'08008000',city:'Guarulhos',address:'Sem endereço conferido'})]);
+      assert.equal(decision((await items(unknown))[0]).reason,'unverified_address');
+      const overlap=await rpc(manager,'save_delivery_coverage',null,null,JSON.stringify({...rule(other,'08008000','08008000','Cobertura sobreposta'),city:'Guarulhos'}));
+      const ambiguous=await prepare([data('cep-plan-ambiguous',{postal_code:'08008000',city:'Guarulhos'})]);
+      assert.equal(decision((await items(ambiguous))[0]).reason,'cep_driver_review');
+      await rpc(manager,'save_delivery_coverage',overlap,1,JSON.stringify({...rule(other,'08008000','08008000','Cobertura sobreposta'),city:'Guarulhos',active:false}));
+      await rpc(manager,'update_cep_driver_plan_row',plan,1,'08008000',other,'08008000',driver);
+      await rpc(manager,'recalculate_distribution',pending,1);
+      const [ready]=await items(pending);
+      assert.equal(decision(ready).reason,'automatic');
+      assert.equal(decision(ready).driver_id,driver);
+      assert.equal((ready.decision as {cep_driver_plan_id:string}).cep_driver_plan_id,plan);
+      await rpc(manager,'approve_distribution',pending,2);
+      const [approved]=await as(manager,`select d.id,d.postal_code,d.lat,d.lng,d.address_verified,r.driver_id
+        from public.distribution_items i join public.deliveries d on d.id=i.delivery_id
+        join public.routes r on r.id=d.route_id where i.batch_id=$1`,[pending]);
+      assert.equal(approved.driver_id,driver);
+      assert.equal(approved.postal_code,'08008000');
+      assert.equal(approved.address_verified,true);
+      assert.equal(approved.lat,-23.46);assert.equal(approved.lng,-46.53);
+      await rpc(manager,'update_cep_driver_plan_row',plan,1,'08008000',driver,'08008000',other);
+      const [unchanged]=await as(manager,'select r.driver_id from public.deliveries d join public.routes r on r.id=d.route_id where d.id=$1',[approved.id]);
+      assert.equal(unchanged.driver_id,driver);
+      await pg.exec(await readFile(new URL('../supabase/proposals/cep_driver_disable_distribution.sql',import.meta.url),'utf8'));
+      await rpc(manager,'recalculate_distribution',ambiguous,1);
+      assert.equal(decision((await items(ambiguous))[0]).reason,'automatic');
+      const retained=await as(manager,'select * from public.read_cep_driver_plan($1,0)',[plan]);
+      assert.equal(retained.length,1);
     });
   } finally {
     await pg.close();

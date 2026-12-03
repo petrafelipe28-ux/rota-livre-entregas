@@ -34,6 +34,7 @@ const reasons: Record<string, string> = {
   unverified_address: 'Endereço sem correspondência conferida para este CEP, cidade e UF',
   address_conflict: 'Bairro informado diverge do endereço conferido',
   no_coverage: 'CEP ou localidade sem cobertura vigente',
+  cep_driver_review: 'Motorista do planejamento diverge da cobertura vigente; revise a atribuição',
   ambiguous: 'Coberturas sobrepostas',
   inactive_driver: 'Motorista inativo',
   unverified_area: 'Falta comprovar bairro ou coordenadas exigidas pela cobertura',

@@ -32,7 +32,7 @@ test('o retrato local mantém sequência, saídas, pedidos sem coordenadas e iso
   const restored = new DemoStore({ getItem: (key) => key === pilotOperations ? null : snapshot, setItem: () => {} }, true);
   const state = seedGuarulhosDemo();
   const groups = buildDepartureGroups(state.routes, state.deliveries, state.delivery_departures, 'demo-driver-ana', state.departureOrders);
-  assert.deepEqual(groups.map((group) => group.number), [1, 2]);
+  assert.deepEqual(groups.map((group) => group.number), [1, 2, 3]);
   assert.deepEqual(groups[0].entries.map(({ delivery }) => delivery.id), [
     'demo-stop-0-2', 'demo-stop-0-0', 'demo-stop-0-1', 'demo-stop-0-3',
   ]);
@@ -52,7 +52,8 @@ test('o retrato local mantém sequência, saídas, pedidos sem coordenadas e iso
 
 test('Guarulhos permite só a mudança direta online e restaura a simulação após recarga', (t) => {
   const seed = seedGuarulhosDemo();
-  const [first, , started] = seed.routes;
+  const first=seed.routes[0];
+  const started=seed.routes.find(route=>route.driver_id==='demo-driver-bruno')!;
   let online = true;
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { get onLine() { return online; } } });
