@@ -65,7 +65,7 @@ async function updateDriver(request: Request, action: 'create' | 'activate') {
     if (authorization.length > 8192 || !/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(authorization))
       return failure(401, 'Sessão inválida ou expirada. Entre novamente.');
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!url || !key) return failure(503, 'Cadastro de motoristas indisponível.');
 
     const client = createClient(url, key, {

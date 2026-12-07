@@ -51,5 +51,5 @@ function secureOrigin(value: string | undefined, dev: boolean) {
 }
 
 export const config = {
-  matcher: ['/', '/demo/:path*'],
+  matcher: ['/', '/recuperar-senha', '/redefinir-senha', '/demo/:path*'],
 };

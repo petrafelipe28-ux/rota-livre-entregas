@@ -111,6 +111,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   const cardScroll = useRef(0);
   const returnScroll = useRef<number | null>(null);
   const currentAuthId = useRef<string | null>(null);
+  const initialPageAuthId = useRef<string | null>(null);
   const clearOperation = useCallback(() => {
     setProfile(null);
     setRoutes([]);
@@ -151,6 +152,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     const accept = (user: AuthUser | null) => {
       if (!active) return;
       if (currentAuthId.current !== (user?.id ?? null)) {
+        initialPageAuthId.current = null;
         clearOperation();
         setLoadError('');
         setLoading(!!user);
@@ -207,6 +209,10 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
         p.role === 'manager' ? allRows<DeliveryDeparture>('delivery_departures') : Promise.resolve(null),
       ]);
       if (currentAuthId.current !== authUser.id) return;
+      if (initialPageAuthId.current !== authUser.id) {
+        setPage(p.role === 'manager' ? 'overview' : 'routes');
+        initialPageAuthId.current = authUser.id;
+      }
       setProfile(p);
       setRoutes(r);
       setDeliveries(d);

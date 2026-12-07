@@ -1,6 +1,6 @@
 'use client';
 import { pilotPage } from '@/lib/guarulhos-pilot';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   ArrowRight,
@@ -16,13 +16,18 @@ import { db, configured } from '@/lib/supabase';
 import { demoStore, DEMO_MANAGER } from '@/lib/demo';
 import { Logo, Field, Busy } from './ui';
 import './auth-redesign.css';
+import { RecoveryForm } from './password-recovery';
 const Topography = dynamic(() => import('./react-bits-topography/Topography'), { ssr: false });
-export default function Auth({ demo = false }: { demo?: boolean }) {
+export default function Auth({ demo = false, reset = false, recovery = false }: { demo?: boolean; reset?: boolean; recovery?: boolean }) {
+  const loginPending = useRef(false);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
-    [show, setShow] = useState(false);
+    [show, setShow] = useState(false),
+    [email, setEmail] = useState('');
   async function login(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loginPending.current) return;
+    loginPending.current = true;
     setBusy(true);
     setError('');
     const form = new FormData(e.currentTarget);
@@ -31,13 +36,15 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
         email: String(form.get('email')),
         password: String(form.get('password')),
       });
-      if (error)
-        throw new Error(
-          'E-mail ou senha inválidos. Confira seus dados e tente novamente.',
-        );
+      if (error) {
+        if (error.code === 'invalid_credentials') throw new Error('E-mail ou senha inválidos. Confira seus dados e tente novamente.');
+        if (error.status === 429) throw new Error('Muitas tentativas. Aguarde um instante e tente novamente.');
+        throw new Error('Não foi possível acessar o serviço de autenticação. Tente novamente ou entre em contato com o gestor.');
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      loginPending.current = false;
       setBusy(false);
     }
   }
@@ -62,7 +69,9 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
           <Logo full />
         </div>
         <div className="login-box">
-          {demo ? (
+          {reset || recovery ? (
+            <RecoveryForm reset={reset} />
+          ) : demo ? (
             <>
               <span className="eyebrow">DEMONSTRAÇÃO ISOLADA</span>
               <h2>Experimente sua próxima rota.</h2>
@@ -93,10 +102,12 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
               <p className="muted">
                 Entre para continuar
               </p>
-              <form onSubmit={login}>
+              <form method="post" onSubmit={login}>
                 <Field label="E-mail">
                   <input
                     name="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
                     type="email"
                     autoComplete="username"
                     placeholder="voce@empresa.com.br"
@@ -142,7 +153,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
                   )}
                 </button>
               </form>
-              <p className="login-help">Esqueceu sua senha? Entre em contato com o gestor.</p>
+              <p className="login-help"><a href="/recuperar-senha" onClick={() => { if (email) sessionStorage.setItem('rotas-recovery-email', email); else sessionStorage.removeItem('rotas-recovery-email'); }}>Esqueceu sua senha?</a></p>
               <div className="auth-registration-info"><UsersRound size={26} aria-hidden="true" /><div><strong>Cadastrar motorista ou gestor</strong><p>Solicite seu acesso ao gestor da operação.</p></div></div>
             </>
           ) : (
@@ -195,7 +206,7 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
               </div>
             </>
           )}
-          {!demo && (
+          {!demo && !reset && !recovery && (
             <div className="demo-entry">
               <a className="btn primary large" href={pilotPage}>
                 Experimentar demonstração <ArrowRight size={18} />

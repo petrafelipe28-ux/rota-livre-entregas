@@ -1,10 +1,13 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { isDemo, demoClient } from './demo';
 let client: SupabaseClient | undefined;
+export function publicKey() {
+  return process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+}
 export function configured() {
   return Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    publicKey(),
   );
 }
 export function db() {
@@ -13,7 +16,7 @@ export function db() {
     throw new Error('Configure as variáveis do Supabase em .env.local.');
   return (client ??= createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    publicKey()!,
     {
       auth: {
         persistSession: true,

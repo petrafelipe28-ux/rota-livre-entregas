@@ -17,6 +17,12 @@
 .login-box form input { min-height:48px; border-radius:8px; background:transparent; }
 .login-box form > .btn { width:100%; margin-top:8px; border-radius:8px; background:#590d26; justify-content:center; }
 .login-help { text-align:center; color:#590d26; font-size:13px; margin:20px 0; }
+.login-help a { color:inherit; font-weight:700; }
+.login-help a:focus-visible { outline:2px solid #590d26; outline-offset:3px; }
+.recovery-back { margin-top:20px; }
+.recovery-icon { color:#a97936; margin-bottom:20px; }
+.recovery-icon svg { width:32px; height:32px; }
+.recovery-strength { color:#645955; font-size:13px; min-height:1em; }
 .auth-registration-info { display:flex; gap:18px; align-items:center; padding:18px; border-top:1px solid #ded1c7; background:#f8efe2; border-radius:10px; color:#590d26; }
 .auth-registration-info > svg { flex:none; }
 .auth-registration-info strong { display:block; }
