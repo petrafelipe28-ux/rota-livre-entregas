@@ -1,4 +1,4 @@
-export type CepDriverBatchRow = {cep:string;driver_id:string};
+export type CepDriverBatchRow = {cep:string;driver_id:string} | {cep:string;driver_id:null;route_metadata:unknown};
 export type CepDriverProgress = {total:number;confirmed:number;chunks:number[]};
 export type CepDriverBatchRpc = (name:string,args:Record<string,unknown>)=>Promise<unknown>;
 

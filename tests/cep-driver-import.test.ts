@@ -8,6 +8,7 @@ import {
   reviewCepDriverRows,
   readCepDriverFile,
   suggestCepDriverMapping,
+  summarizeRouteWorkbook,
 } from '../src/lib/cep-driver-import';
 
 const drivers = [
@@ -106,4 +107,47 @@ for (const size of [1000,5000,10000,50000]) test(`leitura e conferência de ${si
 test('identifica todos os CEPs duplicados',()=>{
   const rows=reviewCepDriverRows([{CEP:'01001000',Motorista:'Ana Lima'},{CEP:'01001-000',Motorista:'Ana Lima'}],{cep:'CEP',driver:'Motorista'},drivers);
   assert.ok(rows.every(row=>row.errors.some(error=>error.includes('duplicado'))));
+});
+
+test('cruza as abas originais preservando motoristas, duplicidades, conflitos e RISCO',async()=>{
+  const book=new Workbook();
+  const routes=book.addWorksheet('ROTA');
+  routes.addRow(['Cep','Nº']);
+  routes.addRow([1001000,1]);
+  routes.addRow(['01001-000',1]);
+  routes.addRow(['01001001',1]);
+  routes.addRow(['01001001',2]);
+  routes.addRow(['01001002','RISCO']);
+  const people=book.addWorksheet('MOTORISTAS');
+  people.addRow(['ROTA','MOTORISTA','MOTORISTA']);
+  people.addRow([1,'Ana Lima','Pessoa não cadastrada']);
+  people.addRow([2,'João Silva']);
+  const file=new File([await book.xlsx.writeBuffer()],'ROTA.xlsx');
+  const parsed=await readCepDriverFile(file);
+  assert.ok('routeRows' in parsed && parsed.routeRows);
+  assert.equal(parsed.routeRows.length,3);
+  assert.equal(parsed.routeRows[0].cep,'01001000');
+  assert.deepEqual(parsed.routeRows[0].lines,[2,3]);
+  assert.deepEqual(parsed.routeRows[0].driverNames,['Ana Lima','Pessoa não cadastrada']);
+  assert.match(parsed.routeRows[1].errors.join(' '),/conflitantes/);
+  assert.deepEqual(parsed.routeRows[1].routeDrivers['2'],['João Silva']);
+  assert.equal(parsed.routeRows[2].risk,true);
+  const summary=summarizeRouteWorkbook(parsed.routeRows,drivers);
+  assert.equal(summary.read,5);
+  assert.equal(summary.duplicates,2);
+  assert.equal(summary.conflicts,1);
+  assert.equal(summary.risk,1);
+  assert.deepEqual(summary.missing,['Pessoa não cadastrada']);
+  assert.deepEqual(summary.found,['Ana Lima','João Silva']);
+});
+
+test('cruza 50.000 registros das abas ROTA e MOTORISTAS',async()=>{
+  const book=new Workbook();
+  const routes=book.addWorksheet('ROTA');routes.addRow(['Cep','Nº']);
+  for(let index=0;index<50000;index++) routes.addRow([7000000+index,1]);
+  const people=book.addWorksheet('MOTORISTAS');people.addRow(['ROTA','MOTORISTA','MOTORISTA']);people.addRow([1,'Ana Lima','Outra pessoa']);
+  const parsed=await readCepDriverFile(new File([await book.xlsx.writeBuffer()],'ROTA.xlsx'));
+  assert.ok('routeRows' in parsed && parsed.routeRows);
+  assert.equal(parsed.routeRows.length,50000);
+  assert.deepEqual(parsed.routeRows[49999].driverNames,['Ana Lima','Outra pessoa']);
 });

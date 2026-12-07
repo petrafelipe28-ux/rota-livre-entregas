@@ -1,4 +1,37 @@
 import { expect, test } from '@playwright/test';
+import { Workbook } from 'exceljs';
+
+test('arquivo ROTA.xlsx original é reconhecido na interface', async ({page}) => {
+  const path=process.env.ROTAS_ORIGINAL_WORKBOOK;
+  test.skip(!path,'Planilha original não fornecida para este teste.');
+  await page.goto('/demo?mapa=guarulhos');
+  await page.getByLabel('Alternar perfil demonstrativo').selectOption('demo-manager');
+  const menu=page.getByRole('button',{name:'Abrir menu'});if(await menu.isVisible()) await menu.click();
+  await page.locator('.sidebar').getByRole('button',{name:'Importar e Exportar'}).evaluate(node=>(node as HTMLButtonElement).click());
+  await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles(path!);
+  await expect(page.getByText('9050 CEPs ou linhas inválidas após consolidar duplicidades')).toBeVisible();
+  await expect(page.getByText('Abas ROTA e MOTORISTAS cruzadas.',{exact:false})).toBeVisible();
+});
+
+test('gestor confere as abas ROTA e MOTORISTAS sem substituir nomes ou duplicar CEPs', async ({page}) => {
+  const book=new Workbook();
+  const routes=book.addWorksheet('ROTA');routes.addRow(['Cep','Nº']);
+  routes.addRow([1001000,1]);routes.addRow(['01001-000',1]);routes.addRow(['01001001','RISCO']);
+  const people=book.addWorksheet('MOTORISTAS');people.addRow(['ROTA','MOTORISTA','MOTORISTA']);people.addRow([1,'Primeiro motorista','Segundo motorista']);
+  await page.goto('/demo?mapa=guarulhos');
+  await page.getByLabel('Alternar perfil demonstrativo').selectOption('demo-manager');
+  const menu=page.getByRole('button',{name:'Abrir menu'});if(await menu.isVisible()) await menu.click();
+  await page.locator('.sidebar').getByRole('button',{name:'Importar e Exportar'}).evaluate(node=>(node as HTMLButtonElement).click());
+  await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles({name:'ROTA.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await book.xlsx.writeBuffer())});
+  await expect(page.getByText('2 CEPs ou linhas inválidas após consolidar duplicidades')).toBeVisible();
+  await expect(page.getByRole('cell',{name:'Primeiro motorista'})).toBeVisible();
+  await expect(page.getByRole('cell',{name:'Segundo motorista'})).toBeVisible();
+  await expect(page.getByText('RISCO: sem atribuição automática')).toBeVisible();
+  await expect(page.getByText('3 linhas lidas')).toBeVisible();
+  await expect(page.getByText('1 linhas repetidas')).toBeVisible();
+  await expect(page.getByRole('checkbox',{name:/Confirmo a consolidação/})).not.toBeChecked();
+  await expect(page.getByRole('button',{name:'Salvar planejamento pendente'})).toHaveCount(0);
+});
 
 test('gestor confere planilha com somente CEP e motorista e exporta sem gravar entregas', async ({ page }) => {
   await page.goto('/demo?mapa=guarulhos');
