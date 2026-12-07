@@ -167,7 +167,14 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       });
     const {
       data: { subscription },
-    } = db().auth.onAuthStateChange((_event, session) => {
+    } = db().auth.onAuthStateChange((event, session) => {
+      if (!demo && event === 'PASSWORD_RECOVERY' && session?.user) {
+        sessionStorage.setItem('petra-password-recovery-user', session.user.id);
+        // A full navigation obtains a fresh document and CSP nonce for recovery.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign('/redefinir-senha');
+        return;
+      }
       accept(session?.user ?? null);
     });
     return () => {

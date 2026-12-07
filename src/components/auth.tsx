@@ -21,6 +21,25 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [show, setShow] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  async function requestReset(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const email = String(new FormData(e.currentTarget).get('email') ?? '').trim();
+      const { error } = await db().auth.resetPasswordForEmail(email, {
+        redirectTo: 'https://petra-cd-rotas.vercel.app/redefinir-senha',
+      });
+      if (error) throw error;
+      setResetSent(true);
+    } catch {
+      setError('Não foi possível enviar o pedido agora. Aguarde e tente novamente.');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function login(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
@@ -31,12 +50,15 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
         email: String(form.get('email')),
         password: String(form.get('password')),
       });
-      if (error)
-        throw new Error(
-          'E-mail ou senha inválidos. Confira seus dados e tente novamente.',
-        );
-    } catch (e) {
-      setError((e as Error).message);
+      if (error) {
+        if (error.code === 'invalid_credentials' || error.code === 'email_not_confirmed') {
+          setError('Não foi possível entrar. Confira a senha e a confirmação do e-mail ou solicite a recuperação de senha.');
+          return;
+        }
+        throw error;
+      }
+    } catch {
+      setError('Não foi possível conectar agora. Verifique sua conexão e tente novamente.');
     } finally {
       setBusy(false);
     }
@@ -89,6 +111,17 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
             </>
           ) : configured() ? (
             <>
+              {recovering ? <>
+                <h2>Recuperar senha</h2>
+                <p className="muted">Informe seu e-mail para receber as instruções.</p>
+                {resetSent ? <p className="notice info" role="status">Se houver uma conta para esse e-mail, você receberá um link de recuperação. Confira também o lixo eletrônico.</p> :
+                  <form onSubmit={requestReset}>
+                    <Field label="E-mail"><input name="email" type="email" autoComplete="email" required maxLength={254} /></Field>
+                    {error && <p className="notice error" role="alert">{error}</p>}
+                    <button className="btn primary large" disabled={busy} type="submit">{busy ? <Busy /> : 'Enviar link de recuperação'}</button>
+                  </form>}
+                <p className="login-help"><button type="button" className="btn secondary" onClick={() => { setRecovering(false); setResetSent(false); setError(''); }}>Voltar ao acesso</button></p>
+              </> : <>
               <h2>Bem-vindo ao Rotas</h2>
               <p className="muted">
                 Entre para continuar
@@ -142,8 +175,9 @@ export default function Auth({ demo = false }: { demo?: boolean }) {
                   )}
                 </button>
               </form>
-              <p className="login-help">Esqueceu sua senha? Entre em contato com o gestor.</p>
+              <p className="login-help"><button type="button" className="btn secondary" onClick={() => { setRecovering(true); setError(''); }}>Esqueceu sua senha?</button></p>
               <div className="auth-registration-info"><UsersRound size={26} aria-hidden="true" /><div><strong>Cadastrar motorista ou gestor</strong><p>Solicite seu acesso ao gestor da operação.</p></div></div>
+              </>}
             </>
           ) : (
             <>
