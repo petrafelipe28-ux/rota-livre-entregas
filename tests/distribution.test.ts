@@ -28,10 +28,10 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       alter table storage.objects enable row level security;
     `);
     const folder = new URL('../supabase/migrations/', import.meta.url);
-    for (const name of (await readdir(folder)).filter((file) => file.endsWith('.sql')).sort()) {
+    for (const name of (await readdir(folder)).filter((file) => /^(?:\d{12}|\d{14})_(?!.*revisada).+\.sql$/.test(file)).sort()) {
       // This suite exercises the standalone 012 distribution baseline; the
       // next-day migration requires the separate 012/013 financial fixture.
-      if (name === '20261202194056_next_day_selected_routes.sql') continue;
+      if (name === '20261202194056_next_day_selected_routes.sql' || name === '20261204192646_cep_driver_route_workbook.sql') continue;
       const sql = await readFile(new URL(name, folder), 'utf8');
       if (name === '202611230010_direct_departure_moves.sql') {
         await t.test('uma falha ao instalar a migration 010 desfaz funções e políticas', async () => {

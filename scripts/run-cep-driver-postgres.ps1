@@ -15,6 +15,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Falha ao inicializar PostgreSQL descartável.'
 & (Join-Path $bin 'pg_ctl.exe') -D $data -l (Join-Path $lab 'server.log') -o '-h 127.0.0.1 -p 55481 -c cluster_name=rotas_cep_driver_lab' -w start
 if ($LASTEXITCODE -ne 0) { throw 'Falha ao iniciar PostgreSQL descartável.' }
 try {
-  & $node scripts/test-cep-driver-postgres.mjs
+  & $node --import tsx scripts/test-cep-driver-postgres.mjs
   if ($LASTEXITCODE -ne 0) { throw 'Falha nos testes PostgreSQL.' }
 } finally { & (Join-Path $bin 'pg_ctl.exe') -D $data -m fast -w stop }
