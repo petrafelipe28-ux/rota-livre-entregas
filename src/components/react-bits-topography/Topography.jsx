@@ -750,7 +750,10 @@ const Topography = ({
       antialias: ratio < 1.5,
       depth: true,
       stencil: false,
-      powerPreference: 'high-performance'
+      powerPreference: 'high-performance',
+      // The login already has a static SVG background. Do not run decorative
+      // shaders on a severely limited software renderer.
+      failIfMajorPerformanceCaveat: true
     });
     if (!container || !canvas || !gl) return undefined;
     cancelAnimationFrame(releaseRef.current);
