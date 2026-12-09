@@ -9,7 +9,7 @@ create table private.territorial_batch_items (
 alter table private.territorial_batch_items enable row level security;
 revoke all on private.territorial_batch_items from public,anon,authenticated;
 
--- Um único cálculo percorre o lote na ordem original; o estado local é
+-- Um único cálculo percorre o lote em ordem determinística; o estado local é
 -- reconstruído igualmente na preparação e na revalidação da aprovação.
 create function private.territorial_batch_decisions(p_batch uuid)
 returns table(item_id uuid,decision jsonb,manual_driver uuid,territorial boolean,automatic boolean,plan_id uuid)
@@ -27,7 +27,16 @@ begin
   select * into batch from public.distribution_batches where id=p_batch;
   if batch.id is null then raise exception 'Lote inexistente'; end if;
   select b.plan_id into active_plan from private.territorial_active_base b where b.singleton;
-  for item in select * from public.distribution_items where batch_id=p_batch order by line,id loop
+  -- Reserve a carga das decisões legadas antes de alocar pedidos territoriais.
+  -- A ordem da planilha não pode permitir ultrapassar a capacidade diária
+  -- quando uma entrega legada aparece depois de uma territorial.
+  for item in
+    select i.* from public.distribution_items i where i.batch_id=p_batch
+    order by exists(
+      select 1 from private.cep_driver_plan_rows r
+      where r.plan_id=active_plan and r.cep=i.payload->>'postal_code'
+    ), i.line, i.id
+  loop
     select * into marker from private.territorial_batch_items m where m.item_id=item.id;
     requested:=case when marker.item_id is not null and marker.automatic and marker.driver_id is not distinct from item.manual_driver_id then null else item.manual_driver_id end;
     result_decision:=private.distribution_decision(item.payload,batch.fallback_date,requested);
@@ -89,7 +98,7 @@ begin
     if not is_territorial and marker.item_id is null then
       result_decision:=item.decision;result_manual:=item.manual_driver_id;
     end if;
-    -- Acumula também decisões legadas anteriores, pois ocupam capacidade no lote.
+    -- Acumula as decisões legadas reservadas primeiro e as territoriais anteriores.
     if result_decision->>'driver_id' is not null then
       driver:=(result_decision->>'driver_id')::uuid; key:=driver::text||':'||workday::text; entry:=state->key;
       if entry is null then
