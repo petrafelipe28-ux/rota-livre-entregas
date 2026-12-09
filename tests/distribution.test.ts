@@ -710,6 +710,33 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       await rpc(manager,'set_territorial_driver_day',other,changedDate,1,false,2,20);
       await assert.rejects(rpc(manager,'approve_distribution',stale,1),/mudou|recalcule/i);
 
+      // Mixed legacy/territorial orders must reserve the same capacity regardless
+      // of the order of the source rows. These are disposable test profiles.
+      const mixedDate='2026-11-26';
+      await pg.query(`insert into private.distribution_addresses(cep,state,city,address,district,lat,lng)
+        values('09009002','SP','guarulhos','rua de teste, 10','centro',-23.46,-46.53)`);
+      await rpc(manager,'save_delivery_coverage',null,null,JSON.stringify({...rule(driver,'09009002','09009002','Cobertura legada mista'),city:'Guarulhos'}));
+      await rpc(manager,'set_territorial_driver_day',driver,mixedDate,0,true,1,10);
+      await rpc(manager,'set_territorial_driver_day',other,mixedDate,0,false,100,1000);
+      for(const legacyFirst of [true,false]) {
+        const suffix=legacyFirst?'first':'last';
+        const territorial=data('mixed-territorial-'+suffix,{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10});
+        const legacy=data('mixed-legacy-'+suffix,{postal_code:'09009002',city:'Guarulhos',volumes:1,weight:10});
+        const mixed=await rpc(manager,'prepare_distribution',mixedDate,JSON.stringify(legacyFirst?[legacy,territorial]:[territorial,legacy]));
+        const mixedItems=await items(mixed);
+        assert.equal(decision(mixedItems[legacyFirst?0:1]).driver_id,driver);
+        assert.equal(decision(mixedItems[legacyFirst?1:0]).reason,'cep_driver_review');
+        assert.equal(decision(mixedItems[legacyFirst?1:0]).driver_id,undefined);
+        await assert.rejects(rpc(manager,'approve_distribution',mixed,1),/pendências/i);
+      }
+      await rpc(manager,'set_territorial_driver_day',other,mixedDate,1,true,1,10);
+      const mixedReady=await rpc(manager,'prepare_distribution',mixedDate,JSON.stringify([
+        data('mixed-ready-territorial',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10}),
+        data('mixed-ready-legacy',{postal_code:'09009002',city:'Guarulhos',volumes:1,weight:10}),
+      ]));
+      assert.deepEqual((await items(mixedReady)).map(item=>decision(item).driver_id),[other,driver]);
+      await rpc(manager,'approve_distribution',mixedReady,1);
+
       const competitorDate='2026-11-24';
       await rpc(manager,'set_territorial_driver_day',driver,competitorDate,0,false,100,1000);
       await rpc(manager,'set_territorial_driver_day',other,competitorDate,0,true,100,1000);
