@@ -646,6 +646,29 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       const retained=await as(manager,'select * from public.read_cep_driver_plan($1,0)',[plan]);
       assert.equal(retained.length,1);
     });
+    await t.test('base territorial com dois motoristas abastece o importador real', async()=>{
+      // The route-workbook migration is deliberately not rerun. Model only its
+      // already-installed schema in this disposable database.
+      await pg.exec(`alter table private.cep_driver_plan_rows alter column driver_id drop not null;
+        alter table private.cep_driver_plan_rows add column route_metadata jsonb;
+        create table private.cep_driver_route_changes(plan_id uuid,line_number integer,actor uuid,old_metadata jsonb,new_metadata jsonb,old_driver uuid,new_driver uuid);`);
+      await pg.query("update public.profiles set name=case when id=$1 then 'Motorista A' else 'Motorista B' end where id in ($1,$2)",[driver,other]);
+      await pg.query(`insert into private.distribution_addresses(cep,state,city,address,district,lat,lng)
+        values('09009000','SP','guarulhos','rua de teste, 10','centro',-23.46,-46.53)`);
+      const plan=randomUUID();
+      await rpc(manager,'begin_cep_driver_plan',plan,'territorial.xlsx','a'.repeat(64),'ROTA',1);
+      const metadata={routes:['1'],routeDrivers:{'1':['Motorista A','Motorista B']},driverNames:['Motorista A','Motorista B'],lines:[2],risk:false,errors:[]};
+      await pg.query('insert into private.cep_driver_plan_rows(plan_id,line_number,cep,driver_id,route_metadata) values($1,1,$2,null,$3::jsonb)',[plan,'09009000',JSON.stringify(metadata)]);
+      await rpc(manager,'set_territorial_driver_day',driver,date,0,true,100,1000);
+      await rpc(manager,'set_territorial_driver_day',other,date,0,true,100,1000);
+      await rpc(manager,'activate_territorial_base',plan);
+      const batch=await prepare([data('territorial-multi',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10})]);
+      const outcome=decision((await items(batch))[0]);
+      assert.ok([driver,other].some(id=>id===outcome.driver_id),`A base territorial não foi considerada: ${JSON.stringify(outcome)}`);
+      await rpc(manager,'approve_distribution',batch,1);
+      const [saved]=await as(manager,`select r.driver_id from public.distribution_items i join public.deliveries d on d.id=i.delivery_id join public.routes r on r.id=d.route_id where i.batch_id=$1`,[batch]);
+      assert.equal(saved.driver_id,outcome.driver_id);
+    });
   } finally {
     await pg.close();
   }

@@ -13,7 +13,7 @@ const authOptions = {
 const createSchema = z.strictObject({
   name: z.string().trim().min(2).max(150),
   email: z.email().max(254),
-  password: z.string().min(12).max(128),
+  password: z.string().min(6).max(128),
 });
 const activationSchema = z.strictObject({ id: z.uuid(), active: z.boolean() });
 
@@ -98,7 +98,7 @@ async function updateDriver(request: Request, action: 'create' | 'activate') {
 
     const parsed = createSchema.safeParse(input);
     if (!parsed.success)
-      return failure(400, 'Confira nome, e-mail e senha (mínimo de 12 caracteres).');
+      return failure(400, 'Confira nome, e-mail e senha (mínimo de 6 caracteres).');
     const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!secret) return failure(503, 'Cadastro de motoristas indisponível.');
     const quota = await client.rpc('reserve_driver_admin_action');

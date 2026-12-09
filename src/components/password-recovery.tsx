@@ -79,7 +79,7 @@ export function RecoveryForm({ reset }: { reset: boolean }) {
     setError('');
     if (reset) {
       const password = String(form.get('password') ?? '');
-      if (password.length < 12) { setError('Use uma senha com pelo menos 12 caracteres.'); return; }
+      if (password.length < 6) { setError('Use uma senha com pelo menos 6 caracteres.'); return; }
       if (password !== String(form.get('confirmation') ?? '')) { setError('As senhas não coincidem. Confira e tente novamente.'); return; }
       if (!client) { setState('invalid'); return; }
       setBusy(true);
@@ -121,12 +121,12 @@ export function RecoveryForm({ reset }: { reset: boolean }) {
     {state === 'done' && <><p className="notice info" role="status">{reset ? 'Seu acesso foi atualizado. Entre utilizando sua nova senha.' : 'Se o e-mail informado estiver cadastrado, você receberá um link para redefinir sua senha. Confira também spam e lixo eletrônico.'}</p>
       {!reset && <form method="post" onSubmit={submit}><button className="btn secondary large" disabled={busy || remaining > 0} type="submit">{busy ? <Busy /> : remaining > 0 ? `Reenviar link em ${remaining}s` : 'Reenviar link'}</button>{error && <p className="notice error" role="alert">{error}</p>}</form>}</>}
     {state === 'ready' && <>
-      <p className="muted">{reset ? 'Escolha uma senha com pelo menos 12 caracteres.' : 'Informe seu e-mail cadastrado para receber as instruções de recuperação.'}</p>
+      <p className="muted">{reset ? 'Escolha uma senha com pelo menos 6 caracteres.' : 'Informe seu e-mail cadastrado para receber as instruções de recuperação.'}</p>
       <form method="post" onSubmit={submit}>
         {reset ? <>
-          <Field label="Nova senha"><span className="password-wrap"><input name="password" type={showPassword ? 'text' : 'password'} value={password} onChange={event => setPassword(event.target.value)} autoComplete="new-password" minLength={12} maxLength={128} required /><button type="button" className="icon-btn" aria-label={showPassword ? 'Ocultar nova senha' : 'Mostrar nova senha'} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={19} /> : <Eye size={19} />}</button></span></Field>
+          <Field label="Nova senha"><span className="password-wrap"><input name="password" type={showPassword ? 'text' : 'password'} value={password} onChange={event => setPassword(event.target.value)} autoComplete="new-password" minLength={6} maxLength={128} required /><button type="button" className="icon-btn" aria-label={showPassword ? 'Ocultar nova senha' : 'Mostrar nova senha'} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={19} /> : <Eye size={19} />}</button></span></Field>
           <div className="recovery-strength" aria-live="polite">{password && `Força da senha: ${password.length < 12 || score < 2 ? 'fraca' : score < 4 ? 'moderada' : 'forte'}`}</div>
-          <Field label="Confirmar nova senha"><span className="password-wrap"><input name="confirmation" type={showConfirmation ? 'text' : 'password'} autoComplete="new-password" minLength={12} maxLength={128} required /><button type="button" className="icon-btn" aria-label={showConfirmation ? 'Ocultar confirmação de senha' : 'Mostrar confirmação de senha'} onClick={() => setShowConfirmation(!showConfirmation)}>{showConfirmation ? <EyeOff size={19} /> : <Eye size={19} />}</button></span></Field>
+          <Field label="Confirmar nova senha"><span className="password-wrap"><input name="confirmation" type={showConfirmation ? 'text' : 'password'} autoComplete="new-password" minLength={6} maxLength={128} required /><button type="button" className="icon-btn" aria-label={showConfirmation ? 'Ocultar confirmação de senha' : 'Mostrar confirmação de senha'} onClick={() => setShowConfirmation(!showConfirmation)}>{showConfirmation ? <EyeOff size={19} /> : <Eye size={19} />}</button></span></Field>
         </> : <Field label="E-mail"><input name="email" type="email" value={email} onChange={event => setEmail(event.target.value)} disabled={!hydrated} autoComplete="email" maxLength={254} required /></Field>}
         {error && <p className="notice error" role="alert">{error}</p>}
         <button className="btn primary large" disabled={!hydrated || busy} type="submit">{busy ? <Busy /> : reset ? 'Redefinir senha' : 'Enviar link de recuperação'}</button>

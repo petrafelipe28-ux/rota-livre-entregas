@@ -7,6 +7,9 @@ import { db, rpc } from '@/lib/supabase';
 import { isDemo } from '@/lib/demo';
 import { type RawRow } from '@/lib/imports';
 import {saveCepDriverBatches, type CepDriverProgress} from '@/lib/cep-driver-batches';
+import { normalizeOperationalName } from '@/lib/territorial-workbook';
+import type { DriverNameResolution } from '@/lib/territorial-driver-matching';
+import TerritorialDriverDay from './territorial-driver-day';
 import {
   cepDriverCsv,
   cepDriverErrorsCsv,
@@ -35,6 +38,8 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
   const [routeRows,setRouteRows]=useState<RouteWorkbookRow[]>([]);
   const [confirmDuplicates,setConfirmDuplicates]=useState(false);
   const [routeSelections,setRouteSelections]=useState<Record<string,string>>({});
+  const [nameResolutions,setNameResolutions]=useState<DriverNameResolution[]>([]);
+  const [nameSelections,setNameSelections]=useState<Record<string,string>>({});
   const [rowSelections,setRowSelections]=useState<Record<string,{route:string;driver:string}>>({});
   const [mapping, setMapping] = useState<CepDriverMapping>({ cep: '', driver: '' });
   const [fileName, setFileName] = useState('');
@@ -61,6 +66,14 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
   const batchesEnabled=process.env.NEXT_PUBLIC_CEP_DRIVER_BATCHES === '1';
   const routeSavingEnabled=batchesEnabled && process.env.NEXT_PUBLIC_CEP_ROUTE_WORKBOOK === '1';
   const routeSummary=useMemo(()=>summarizeRouteWorkbook(routeRows,drivers),[routeRows,drivers]);
+  const namesByRoute=useMemo(()=>{
+    const names=new Map<string,{name:string;routes:Set<string>}>();
+    for(const row of routeRows) for(const route of row.routes) for(const name of row.routeDrivers[normalizeOperationalName(route).replace(/^0+(?=\d)/,'')] ?? []) {
+      const key=normalizeOperationalName(name), item=names.get(key) ?? {name,routes:new Set<string>()};
+      item.routes.add(route);names.set(key,item);
+    }
+    return names;
+  },[routeRows]);
   const previewRoutes=useMemo(()=>[...new Set(routeRows.flatMap(row=>row.routes))].filter(route=>route.trim().toLowerCase()!=='risco').sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true})),[routeRows]);
   const headers = rows.length ? Object.keys(rows[0]) : [];
   const preview = useMemo(
@@ -122,6 +135,29 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
         p_driver:routeEditing.driver || null,p_old:routeEditing.metadata});
       await readPlan(viewPlan,planPage);
     } catch(reason) {setError(reason instanceof Error?reason.message:'Não foi possível vincular a rota.');}
+    finally {setBusy(false);}
+  }
+
+  async function refreshDriverNames(names:string[]) {
+    const all:DriverNameResolution[]=[];
+    for(let offset=0;offset<names.length;offset+=1000) {
+      const response=await rpc('resolve_territorial_driver_names',{p_names:names.slice(offset,offset+1000)});
+      if(!Array.isArray(response)) throw new Error('O banco não confirmou os vínculos de motoristas.');
+      all.push(...response as DriverNameResolution[]);
+    }
+    setNameResolutions(all);
+  }
+
+  async function bindDriverName(name:string) {
+    const profile=nameSelections[normalizeOperationalName(name)];
+    if(!profile) return;
+    setBusy(true);setError('');
+    try {
+      await rpc('bind_territorial_driver_name',{p_name:name,p_profile:profile,p_expected:null});
+      for(const id of new Set([savedId,viewPlan].filter(Boolean)))
+        await rpc('refresh_single_driver_territorial_plan',{p_id:id});
+      await refreshDriverNames([...namesByRoute.values()].map(item=>item.name));
+    } catch(reason) {setError(reason instanceof Error?reason.message:'Não foi possível vincular o motorista.');}
     finally {setBusy(false);}
   }
 
@@ -222,6 +258,7 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
         }
         for(const [route,driver] of Object.entries(routeSelections)) if(driver)
           await rpc('resolve_cep_route_group',{p_id:id,p_route:route,p_driver:driver});
+        await rpc('refresh_single_driver_territorial_plan',{p_id:id});
       } catch {
         await refreshHistory();
         throw new Error('Planejamento salvo, mas há vínculos por conferir. Consulte o histórico antes de tentar novamente.');
@@ -236,6 +273,7 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
     setError('');
     setRows([]);
     setRouteRows([]);
+    setNameResolutions([]);setNameSelections({});
     setConfirmDuplicates(false);
     setRouteSelections({});
     setRowSelections({});
@@ -258,7 +296,12 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
       if ('problem' in parsed && parsed.problem) throw new Error(parsed.problem);
       if ('routeRows' in parsed && parsed.routeRows) {
         if (!parsed.routeRows.length) throw new Error('A aba ROTA não possui registros.');
-        setRouteRows(parsed.routeRows);setFileName(file.name);return;
+        setRouteRows(parsed.routeRows);setFileName(file.name);
+        if(!demo) {
+          const names=[...new Map(parsed.routeRows.flatMap(row=>row.driverNames).map(name=>[normalizeOperationalName(name),name])).values()];
+          await refreshDriverNames(names);
+        }
+        return;
       }
       if (!records.length) throw new Error('A planilha não possui linhas de dados.');
       setRows(records);
@@ -290,6 +333,7 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
           'No acesso real, o gestor pode salvar este planejamento separado no Supabase.'}
         {' '}Após a conferência, você pode baixar a lista normalizada.
       </div>
+      {!demo && <TerritorialDriverDay drivers={drivers} />}
       <div className="panel import-card">
         <label className="upload-zone">
           <input aria-label="Selecionar planilha de CEP e motorista" type="file"
@@ -312,6 +356,15 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
           <div className="preview-stats" role="status"><span>{routeSummary.read} linhas lidas</span><span>{routeSummary.duplicates} linhas repetidas</span><span>{routeSummary.conflicts} CEPs com rotas conflitantes</span><span>{routeSummary.risk} CEPs RISCO</span><span>{routeSummary.found.length} motoristas ativos reconhecidos</span></div>
           {routeSummary.missing.length>0 && <p className="notice info">Motoristas não encontrados ou inativos: {routeSummary.missing.join(', ')}. Solicite o cadastro ou vínculo ao gestor.</p>}
           {routeSummary.ambiguous.length>0 && <p className="notice info">Nomes ambíguos para revisão: {routeSummary.ambiguous.join(', ')}.</p>}
+          {!demo && nameResolutions.length>0 && <div className="panel"><h4>Motoristas informados na planilha</h4>
+            <p>Vincule cada nome ao cadastro existente uma única vez. Nomes não encontrados permanecem pendentes.</p>
+            {nameResolutions.map(result=>{const key=normalizeOperationalName(result.input_name);const info=namesByRoute.get(key);return <div key={key}>
+              <strong>{result.input_name}</strong> · Rotas {[...(info?.routes ?? [])].join(', ') || '—'} · {result.driver_code ?? (result.status==='ambiguous'?'Nome ambíguo':result.status==='inactive'?'Motorista inativo':'Pendente')}
+              {(result.status==='missing' || result.status==='ambiguous') && <><label> Motorista cadastrado <select value={nameSelections[key] ?? ''} disabled={busy} onChange={event=>setNameSelections(current=>({...current,[key]:event.target.value}))}>
+                <option value="">Selecione</option>{drivers.filter(driver=>driver.active && driver.role==='driver').map(driver=><option key={driver.id} value={driver.id}>{driver.name}</option>)}
+              </select></label><button type="button" className="btn secondary small" disabled={busy || !nameSelections[key]} onClick={()=>void bindDriverName(result.input_name)}>Vincular nome</button></>}
+            </div>;})}
+          </div>}
           {routeSummary.duplicates>0 && <label><input type="checkbox" checked={confirmDuplicates} onChange={event=>setConfirmDuplicates(event.target.checked)}/> Confirmo a consolidação das linhas repetidas, preservando os números das linhas e as divergências para revisão.</label>}
           <details><summary>Escolher responsável por rota</summary><p>Escolha explicitamente um motorista ativo para cada rota. CEPs com rotas conflitantes e RISCO continuam pendentes para revisão individual.</p>{previewRoutes.map(route=><label className="field" key={route}><span>Rota {route}</span><select value={routeSelections[route] ?? ''} onChange={event=>setRouteSelections(current=>({...current,[route]:event.target.value}))}><option value="">Pendente de escolha</option>{drivers.filter(driver=>driver.active && driver.role==='driver').map(driver=><option value={driver.id} key={driver.id}>{driver.name}</option>)}</select></label>)}</details>
           <p className="notice info">Abas ROTA e MOTORISTAS cruzadas. Os nomes são preservados; cada CEP permanece pendente de vinculação e conflitos ou RISCO não recebem atribuição automática.</p>

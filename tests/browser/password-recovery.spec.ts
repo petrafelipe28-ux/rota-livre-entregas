@@ -40,19 +40,19 @@ test('altera a senha com a sessão de recuperação', async ({ page }) => {
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS', 'Access-Control-Allow-Headers': '*' };
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     if (request.url().includes('/user')) {
-      if (request.method() === 'PUT') updated = request.postDataJSON().password === 'senha-de-teste-123';
+      if (request.method() === 'PUT') updated = request.postDataJSON().password === 'abc123';
       return route.fulfill({ status: 200, headers, json: user });
     }
     return route.fulfill({ status: 200, headers, json: {} });
   });
   await page.goto(`/redefinir-senha#access_token=${token}&refresh_token=test-refresh&expires_in=3600&token_type=bearer&type=recovery`);
   await expect(page.getByLabel('Nova senha', { exact: true })).toBeVisible({ timeout: 15_000 });
-  await page.getByLabel('Nova senha', { exact: true }).fill('senha-de-teste-123');
+  await page.getByLabel('Nova senha', { exact: true }).fill('abc123');
   await page.getByLabel('Confirmar nova senha').fill('senha-diferente-123');
   await page.getByRole('button', { name: 'Redefinir senha' }).click();
   await expect(page.locator('p[role="alert"]')).toContainText('não coincidem');
   expect(updated).toBe(false);
-  await page.getByLabel('Confirmar nova senha').fill('senha-de-teste-123');
+  await page.getByLabel('Confirmar nova senha').fill('abc123');
   await page.getByRole('button', { name: 'Redefinir senha' }).click();
   await expect(page.getByRole('status')).toContainText('Seu acesso foi atualizado');
   expect(updated).toBe(true);
