@@ -696,6 +696,8 @@ const Topography = ({
   intro = true,
   lightMode = false,
   dpr = 1,
+  maxFps = 60,
+  maxCells = MAX_CELLS,
   className = '',
   style = undefined
 }) => {
@@ -733,7 +735,9 @@ const Topography = ({
     glitch: clamp(glitch, 0, 1),
     intro,
     lightMode,
-    dpr
+    dpr,
+    maxFps: clamp(maxFps, 1, 120),
+    maxCells: clamp(maxCells, 1000, MAX_CELLS)
   };
   const settingsRef = useRef(settings);
   useLayoutEffect(() => {
@@ -750,10 +754,7 @@ const Topography = ({
       antialias: ratio < 1.5,
       depth: true,
       stencil: false,
-      powerPreference: 'high-performance',
-      // The login already has a static SVG background. Do not run decorative
-      // shaders on a severely limited software renderer.
-      failIfMajorPerformanceCaveat: true
+      powerPreference: 'high-performance'
     });
     if (!container || !canvas || !gl) return undefined;
     cancelAnimationFrame(releaseRef.current);
@@ -1025,7 +1026,7 @@ const Topography = ({
       const k0 = Math.floor((box.minX + fracX) / cell) - 2;
       const m0 = Math.floor((box.minZ + fracZ) / cell) - 2;
       const columns = clamp(Math.ceil((box.maxX + fracX) / cell) + 2 - k0, 1, 4000);
-      const rows = clamp(Math.ceil((box.maxZ + fracZ) / cell) + 2 - m0, 1, Math.floor((MAX_CELLS * 1.5) / columns));
+      const rows = clamp(Math.ceil((box.maxZ + fracZ) / cell) + 2 - m0, 1, Math.floor((settingsRef.current.maxCells * 1.5) / columns));
       return { cell, camX, camZ, fracX, fracZ, k0, m0, columns, rows };
     };
 
@@ -1042,13 +1043,13 @@ const Topography = ({
       const fadeStart = fadeEnd * 0.7 + (bottom * 0.7 - fadeEnd * 0.7) * s.fog;
       const box = footprint(cam, s, fadeEnd);
 
-      const cellKey = `${view.width}x${view.height}@${view.ratio}|${Math.round(state.tilt / 4)}|${Math.round(state.elevation * 5)}|${s.fog}`;
+      const cellKey = `${view.width}x${view.height}@${view.ratio}|${Math.round(state.tilt / 4)}|${Math.round(state.elevation * 5)}|${s.fog}|${s.maxCells}`;
       if (cellKey !== view.cellKey) {
         view.cellKey = cellKey;
         const focal = (view.height * view.ratio * 0.5) / lens(view.width / view.height);
         let cell = clamp((14 * Math.max(box.near, 0.5)) / focal, 0.02, 0.4);
         const cells = ((box.maxX - box.minX) * (box.maxZ - box.minZ)) / (cell * cell);
-        if (cells > MAX_CELLS) cell *= Math.sqrt(cells / MAX_CELLS);
+        if (cells > s.maxCells) cell *= Math.sqrt(cells / s.maxCells);
         view.cell = cell;
       }
 
@@ -1190,17 +1191,17 @@ const Topography = ({
 
       const bloom = s.glow > 0.001;
       if (bloom) {
-        const width = Math.max(1, Math.round(view.width / 2));
-        const targetHeight = Math.max(1, Math.round(view.height / 2));
+        const width = Math.max(1, Math.round(canvas.width / 2));
+        const targetHeight = Math.max(1, Math.round(canvas.height / 2));
         allocate(source, width, targetHeight, true);
         levels.forEach((pair, index) => {
-          const w = Math.max(1, Math.round(view.width / 2 ** (index + 2)));
-          const h = Math.max(1, Math.round(view.height / 2 ** (index + 2)));
+          const w = Math.max(1, Math.round(canvas.width / 2 ** (index + 2)));
+          const h = Math.max(1, Math.round(canvas.height / 2 ** (index + 2)));
           allocate(pair[0], w, h, false);
           allocate(pair[1], w, h, false);
         });
         gl.bindFramebuffer(gl.FRAMEBUFFER, source.framebuffer);
-        drawTerrain(0.5, width, targetHeight, 2);
+        drawTerrain(view.ratio * 0.5, width, targetHeight, 2);
         let from = source;
         levels.forEach(([front, back]) => {
           gl.bindFramebuffer(gl.FRAMEBUFFER, front.framebuffer);
@@ -1330,8 +1331,15 @@ const Topography = ({
         render();
       }
       const s = settingsRef.current;
+      // Skip expensive render passes, not animation time. A capped frame rate
+      // keeps the terrain moving while leaving capacity for input and login.
+      const interval = 1000 / s.maxFps;
+      if (last && now - last < interval - 1) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
       if (s.dpr !== sizedDpr) resize();
-      const dt = last ? clamp((now - last) / 1000, 0, 1 / 20) : 1 / 60;
+      const dt = last ? clamp((now - last) / 1000, 0, Math.max(1 / 20, 1.5 / s.maxFps)) : 1 / 60;
       last = now;
 
       if (!s.intro || reduce) state.intro = 1;
