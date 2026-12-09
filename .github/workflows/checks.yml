@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, hml-mapa-offline-guarulhos, work/automacao-territorial-20261207]
   push:
-    branches: [main, hml-mapa-offline-guarulhos]
+    branches: [main, hml-mapa-offline-guarulhos, work/automacao-territorial-20261207, fix/validacao-territorial-20261209]
 permissions:
   contents: read
 jobs:
