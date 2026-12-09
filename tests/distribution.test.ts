@@ -659,11 +659,9 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       assert.equal(retained.length,1);
     });
     await t.test('base territorial com dois motoristas abastece o importador real', async()=>{
-      // The route-workbook migration is deliberately not rerun. Model only its
-      // already-installed schema in this disposable database.
-      await pg.exec(`alter table private.cep_driver_plan_rows alter column driver_id drop not null;
-        alter table private.cep_driver_plan_rows add column route_metadata jsonb;
-        create table private.cep_driver_route_changes(plan_id uuid,line_number integer,actor uuid,old_metadata jsonb,new_metadata jsonb,old_driver uuid,new_driver uuid);`);
+      // Install the real workbook importer in this disposable PGlite database,
+      // never against production. The earlier baseline tests run without it.
+      await pg.exec(await readFile(new URL('../supabase/migrations/20261204192646_cep_driver_route_workbook.sql',import.meta.url),'utf8'));
       // Fresh, manually provisioned test profiles keep this scenario independent
       // of deliveries created by earlier subtests in the same database.
       const driver=randomUUID(),other=randomUUID();
@@ -674,7 +672,7 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       const plan=randomUUID();
       await rpc(manager,'begin_cep_driver_plan',plan,'territorial.xlsx','a'.repeat(64),'ROTA',1);
       const metadata={routes:['1'],routeDrivers:{'1':['Motorista A','Motorista B']},driverNames:['Motorista A','Motorista B'],lines:[2],risk:false,errors:[]};
-      await pg.query('insert into private.cep_driver_plan_rows(plan_id,line_number,cep,driver_id,route_metadata) values($1,1,$2,null,$3::jsonb)',[plan,'09009000',JSON.stringify(metadata)]);
+      assert.equal(Number(await rpc(manager,'append_cep_driver_chunk',plan,0,JSON.stringify([{cep:'09009000',driver_id:null,route_metadata:metadata}]))),1);
       await rpc(manager,'set_territorial_driver_day',driver,date,0,true,100,1000);
       await rpc(manager,'set_territorial_driver_day',other,date,0,true,100,1000);
       await rpc(manager,'activate_territorial_base',plan);
@@ -802,8 +800,10 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       const riskPlan=randomUUID();
       await rpc(manager,'begin_cep_driver_plan',riskPlan,'risk.xlsx','b'.repeat(64),'ROTA',2);
       const riskMetadata={routes:['RISCO'],routeDrivers:{risco:[]},driverNames:[],lines:[3],risk:true,errors:[]};
-      await pg.query(`insert into private.cep_driver_plan_rows(plan_id,line_number,cep,driver_id,route_metadata)
-        values($1,1,'09009000',null,$2::jsonb),($1,2,'09009001',null,$3::jsonb)`,[riskPlan,JSON.stringify(metadata),JSON.stringify(riskMetadata)]);
+      assert.equal(Number(await rpc(manager,'append_cep_driver_chunk',riskPlan,0,JSON.stringify([
+        {cep:'09009000',driver_id:null,route_metadata:metadata},
+        {cep:'09009001',driver_id:null,route_metadata:riskMetadata},
+      ]))),2);
       await pg.query(`insert into private.distribution_addresses(cep,state,city,address,district,lat,lng)
         values('09009001','SP','guarulhos','rua de teste, 10','centro',-23.46,-46.53)`);
       await rpc(manager,'save_delivery_coverage',null,null,JSON.stringify({...rule(other,'09009001','09009001','Cobertura legada'),city:'Guarulhos'}));
@@ -832,13 +832,16 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       for(const id of [first,second]) await pg.query('insert into auth.users(id,email) values($1,$2)',[id,`${id}@test.invalid`]);
       await pg.query('update public.profiles set name=case when id=$1 then $3 else $4 end where id in ($1,$2)',[first,second,names[0],names[1]]);
       await rpc(manager,'begin_cep_driver_plan',originalPlan,'ROTA.xlsx','e'.repeat(64),'ROTA',territorialRows.length);
-      // The route-workbook migration is not rerun. Its installed table shape
-      // is reconstructed above and receives the actual parsed workbook rows.
+      // Use the same RPC as the application's real batch importer, including
+      // retries of identical chunks and verification of the persisted count.
       for(let start=0;start<territorialRows.length;start+=1000) {
-        const rows=territorialRows.slice(start,start+1000).map(({cep,...metadata},index)=>({line:start+index+1,cep,metadata}));
-        await pg.query(`insert into private.cep_driver_plan_rows(plan_id,line_number,cep,driver_id,route_metadata)
-          select $1,x.line,x.cep,null,x.metadata from jsonb_to_recordset($2::jsonb) as x(line integer,cep text,metadata jsonb)`,[originalPlan,JSON.stringify(rows)]);
+        const rows=territorialRows.slice(start,start+1000).map(({cep,...metadata})=>({cep,driver_id:null,route_metadata:metadata}));
+        const expected=Math.min(start+1000,territorialRows.length);
+        assert.equal(Number(await rpc(manager,'append_cep_driver_chunk',originalPlan,start/1000,JSON.stringify(rows))),expected);
+        assert.equal(Number(await rpc(manager,'append_cep_driver_chunk',originalPlan,start/1000,JSON.stringify(rows))),expected);
       }
+      const progress=await rpc(manager,'get_cep_driver_plan_progress',originalPlan) as unknown as {confirmed:number;total:number};
+      assert.equal(progress.confirmed,9050);assert.equal(progress.total,9050);
       await rpc(manager,'activate_territorial_base',originalPlan);
       const mapped=await as(manager,'select route_number,driver_name from public.list_territorial_route_drivers($1)',[originalPlan]);
       assert.equal(new Set(mapped.map(row=>row.route_number)).size,14);
