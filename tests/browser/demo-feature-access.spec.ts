@@ -1,40 +1,63 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
-async function openManager(page: import('@playwright/test').Page) {
+async function openManager(page: Page) {
   await page.goto('/demo?mapa=guarulhos');
   const profile = page.getByLabel('Alternar perfil demonstrativo');
   await profile.selectOption('demo-manager');
   await expect(page.getByRole('region', { name: 'Acessar funcionalidades novas' })).toBeVisible();
 }
 
-test('Guarulhos apresenta os três botões na MESMA tela, sem link a outra demo', async ({ page }) => {
+async function openAgenda(page: Page) {
+  const menu = page.getByRole('button', { name: 'Abrir menu' });
+  if (await menu.isVisible()) await menu.click();
+  await page.locator('.sidebar').getByRole('button', { name: /Rotas de entrega/ }).click();
+  await page.locator('.operation-driver-card').filter({ hasText: 'Ana Lima' }).click();
+  const agenda = page.getByRole('region', { name: 'Agenda do motorista' });
+  await expect(agenda).toBeVisible();
+  return agenda;
+}
+
+test('Guarulhos apresenta os atalhos atuais, sem link a outra demo', async ({ page }) => {
   await openManager(page);
-  await expect(page.getByRole('button', { name: 'Criar 1ª saída do próximo dia de trabalho' }).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Transferir entregas para o próximo dia' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Abrir rota do motorista' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Testar importação CEP + motorista' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Abrir transferência e importação' })).toHaveCount(0);
   await expect(page).toHaveURL(/\/demo\?mapa=guarulhos/);
+  await page.getByRole('button', { name: 'Abrir rota do motorista' }).click();
+  await expect(page.getByRole('region', { name: 'Consulta da rota vinculada' })).toBeVisible();
 });
 
-test('na mesma demo, cria a primeira saída, persiste ao recarregar e recusa duplicata', async ({ page }) => {
+test('Agenda V2 cria a rota, persiste ao recarregar e recusa duplicata', async ({ page }) => {
   await openManager(page);
-  await page.getByRole('button', { name: 'Criar 1ª saída do próximo dia de trabalho' }).first().click();
-  await expect(page.getByRole('heading', { name: 'Criar a 1ª saída do próximo dia' })).toBeVisible();
-  await expect(page.getByText('Data de destino:')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Confirmar e criar 1ª saída' })).toBeDisabled();
-  await page.getByRole('checkbox', { name: /Confirmo a criação da 1ª saída/ }).check();
-  await page.getByRole('button', { name: 'Confirmar e criar 1ª saída' }).click();
-  await expect(page.getByText(/1ª saída criada para/).first()).toBeVisible();
+  let agenda = await openAgenda(page);
+  const origin = await page.getByLabel('Data e saída').inputValue();
+  const third = agenda.getByRole('checkbox', { name: /Café da Praça/ });
+  await expect(third).toBeChecked();
+  await expect(third).toBeDisabled();
+  await expect(agenda.getByRole('button', { name: 'Criar rota do próximo dia' })).toBeEnabled();
+  await agenda.getByRole('button', { name: 'Criar rota do próximo dia' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Confirmar criação da rota' })).toBeVisible();
+  await expect(dialog).toContainText('Café da Praça');
+  await dialog.getByRole('button', { name: 'Confirmar criação' }).click();
+  await expect(page.getByText('Rota do próximo dia criada.', { exact: true })).toBeVisible();
+
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Criar 1ª saída do próximo dia de trabalho' }).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Criar 1ª saída do próximo dia de trabalho' }).first().click();
-  await expect(page.getByText(/Nenhuma rota duplicada será criada/)).toBeVisible();
+  await expect(page.getByLabel('Alternar perfil demonstrativo')).toHaveValue('demo-manager');
+  agenda = await openAgenda(page);
+  await page.getByLabel('Data e saída').selectOption(origin);
+  await expect(agenda.getByRole('checkbox', { name: /Café da Praça/ })).toHaveCount(0);
+  await agenda.getByRole('checkbox', { name: /Papelaria Nova Página/ }).check();
+  await expect(agenda.getByRole('button', { name: 'Criar rota do próximo dia' })).toBeEnabled();
+  await agenda.getByRole('button', { name: 'Criar rota do próximo dia' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar criação' }).click();
+  await expect(agenda.getByRole('alert')).toContainText('Já existe primeira saída para este dia.');
 });
 
-test('na mesma demo, chega ao botão de transferência e à importação de CEP', async ({ page }) => {
+test('na mesma demo, chega à Agenda V2 e à importação de CEP', async ({ page }) => {
   await openManager(page);
-  await page.getByRole('button', { name: 'Transferir entregas para o próximo dia' }).click();
-  await expect(page.getByRole('button', { name: 'Mover entregas para o próximo dia de trabalho' })).toBeVisible();
+  const agenda = await openAgenda(page);
+  await expect(agenda.getByRole('button', { name: 'Criar rota do próximo dia' })).toBeVisible();
   await page.getByRole('button', { name: 'Testar importação CEP + motorista' }).click();
   await expect(page.getByRole('heading', { name: 'CEP + motorista' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Baixar modelo CSV' })).toBeVisible();
