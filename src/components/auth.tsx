@@ -122,7 +122,6 @@ export default function Auth({ demo = false, reset = false, recovery = false }: 
                       type={show ? 'text' : 'password'}
                       autoComplete="current-password"
                       placeholder="Sua senha"
-                      minLength={6}
                       required
                     />
                     <button

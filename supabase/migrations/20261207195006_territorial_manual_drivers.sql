@@ -1,5 +1,5 @@
--- INCOMPLETA: não instalar em produção. Falta integrar a base territorial e a distribuição transacional.
--- Identificação territorial de motoristas já cadastrados para ensaios locais.
+-- Identificação territorial de motoristas já cadastrados.
+-- Requer a integração 20261209152925; não instalar isoladamente em produção.
 begin;
 create sequence private.territorial_driver_code_seq as bigint;
 create table private.territorial_driver_codes (

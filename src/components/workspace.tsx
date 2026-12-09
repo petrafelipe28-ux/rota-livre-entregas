@@ -1417,13 +1417,13 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   />
                 </Field>
                 {!demo && (
-                  <Field label="Senha inicial (mínimo 6 caracteres)">
+                  <Field label="Senha inicial (mínimo 12 caracteres)">
                     <input
                       name="password"
                       type="password"
                       autoComplete="new-password"
                       required
-                      minLength={6}
+                      minLength={12}
                       maxLength={128}
                     />
                   </Field>
@@ -1498,7 +1498,7 @@ function PasswordForm({
           name="password"
           autoComplete="new-password"
           required
-          minLength={6}
+          minLength={12}
           maxLength={128}
         />
       </Field>
@@ -1508,7 +1508,7 @@ function PasswordForm({
           name="confirmation"
           autoComplete="new-password"
           required
-          minLength={6}
+          minLength={12}
           maxLength={128}
         />
       </Field>

@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { Workbook } from 'exceljs';
+import { readRouteWorkbook } from '../src/lib/cep-driver-import';
 import { parseFile, previewRows, suggestMapping } from '../src/lib/imports';
 import { buildDepartureGroups } from '../src/lib/delivery-departures';
 import { completeDriverOperation, type DriverOperationResponse } from '../src/lib/driver-operation';
@@ -33,6 +34,17 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       // next-day migration requires the separate 012/013 financial fixture.
       if (name === '20261202194056_next_day_selected_routes.sql' || name === '20261204192646_cep_driver_route_workbook.sql') continue;
       const sql = await readFile(new URL(name, folder), 'utf8');
+      if (name === '20261209152925_territorial_batch_integration.sql') {
+        await t.test('ensaio territorial com ROLLBACK preserva as funções e não instala tabelas', async () => {
+          const probe=`select to_regclass('private.territorial_batch_items')::text as marker,
+            to_regprocedure('public.prepare_distribution(date,jsonb)')::oid as prepare_oid,
+            to_regprocedure('public.approve_distribution(uuid,integer)')::oid as approve_oid`;
+          const before=(await pg.query(probe)).rows;
+          assert.match(sql,/commit;\s*$/i);
+          await pg.exec(sql.replace(/commit;\s*$/i,'rollback;'));
+          assert.deepEqual((await pg.query(probe)).rows,before);
+        });
+      }
       if (name === '202611230010_direct_departure_moves.sql') {
         await t.test('uma falha ao instalar a migration 010 desfaz funções e políticas', async () => {
           const probe = `select to_regprocedure('public.move_delivery_to_next_departure(uuid,uuid,integer,text)') as move,
@@ -652,6 +664,10 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       await pg.exec(`alter table private.cep_driver_plan_rows alter column driver_id drop not null;
         alter table private.cep_driver_plan_rows add column route_metadata jsonb;
         create table private.cep_driver_route_changes(plan_id uuid,line_number integer,actor uuid,old_metadata jsonb,new_metadata jsonb,old_driver uuid,new_driver uuid);`);
+      // Fresh, manually provisioned test profiles keep this scenario independent
+      // of deliveries created by earlier subtests in the same database.
+      const driver=randomUUID(),other=randomUUID();
+      for(const id of [driver,other]) await pg.query('insert into auth.users(id,email) values($1,$2)',[id,`${id}@test.invalid`]);
       await pg.query("update public.profiles set name=case when id=$1 then 'Motorista A' else 'Motorista B' end where id in ($1,$2)",[driver,other]);
       await pg.query(`insert into private.distribution_addresses(cep,state,city,address,district,lat,lng)
         values('09009000','SP','guarulhos','rua de teste, 10','centro',-23.46,-46.53)`);
@@ -668,6 +684,154 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       await rpc(manager,'approve_distribution',batch,1);
       const [saved]=await as(manager,`select r.driver_id from public.distribution_items i join public.deliveries d on d.id=i.delivery_id join public.routes r on r.id=d.route_id where i.batch_id=$1`,[batch]);
       assert.equal(saved.driver_id,outcome.driver_id);
+
+      const rows=Array.from({length:4},(_,index)=>data(`territorial-balance-${index}`,{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10}));
+      const balanced=await prepare(rows);
+      const allocated=(await items(balanced)).map(item=>decision(item).driver_id);
+      assert.equal(allocated.filter(id=>id===driver).length,2);
+      assert.equal(allocated.filter(id=>id===other).length,2);
+      await rpc(manager,'approve_distribution',balanced,1);
+      for(const person of [driver,other]) {
+        const visible=await as(person,`select d.id,r.driver_id from public.deliveries d join public.routes r on r.id=d.route_id where d.delivery_reference like 'territorial-balance-%'`);
+        assert.equal(visible.length,2);
+        assert.ok(visible.every(row=>row.driver_id===person));
+      }
+
+      const changedDate='2026-11-19';
+      await rpc(manager,'set_territorial_driver_day',driver,changedDate,0,false,100,1000);
+      await rpc(manager,'set_territorial_driver_day',other,changedDate,0,true,2,20);
+      const prepareOther=(rows:ReturnType<typeof data>[])=>rpc(manager,'prepare_distribution',changedDate,JSON.stringify(rows));
+      const limited=await prepareOther(Array.from({length:3},(_,index)=>data(`territorial-cap-${index}`,{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10})));
+      const limitedRows=await items(limited);
+      assert.deepEqual(limitedRows.map(item=>decision(item).driver_id??null),[other,other,null]);
+      await assert.rejects(rpc(manager,'approve_distribution',limited,1),/pendências/i);
+      const stale=await prepareOther([data('territorial-stale',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10})]);
+      assert.equal(decision((await items(stale))[0]).driver_id,other);
+      await rpc(manager,'set_territorial_driver_day',other,changedDate,1,false,2,20);
+      await assert.rejects(rpc(manager,'approve_distribution',stale,1),/mudou|recalcule/i);
+
+      const competitorDate='2026-11-24';
+      await rpc(manager,'set_territorial_driver_day',driver,competitorDate,0,false,100,1000);
+      await rpc(manager,'set_territorial_driver_day',other,competitorDate,0,true,100,1000);
+      const competitor=await rpc(manager,'prepare_distribution',competitorDate,JSON.stringify([
+        data('territorial-competitor',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10}),
+      ]));
+      assert.equal(decision((await items(competitor))[0]).driver_id,other);
+      await rpc(manager,'set_territorial_driver_day',driver,competitorDate,1,true,100,1000);
+      await assert.rejects(rpc(manager,'approve_distribution',competitor,1),/mudou|recalcule/i);
+      assert.equal(decision((await items(competitor))[0]).driver_id,other);
+
+      const financialDate='2026-11-20';
+      await rpc(manager,'set_territorial_driver_day',driver,financialDate,0,true,100,1000);
+      await rpc(manager,'set_territorial_driver_day',other,financialDate,0,true,100,1000);
+      await rpc(manager,'set_driver_cargo_limit',driver,0,1000);
+      const financiallyEligible=await rpc(manager,'prepare_distribution',financialDate,JSON.stringify([
+        data('territorial-financial-eligible',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10}),
+      ]));
+      assert.equal(decision((await items(financiallyEligible))[0]).driver_id,other);
+
+      const departuresDate='2026-11-21';
+      await rpc(manager,'set_territorial_driver_day',driver,departuresDate,0,false,100,1000);
+      await rpc(manager,'set_territorial_driver_day',other,departuresDate,0,true,100,1000);
+      await rpc(manager,'set_driver_cargo_limit',other,0,130000);
+      const departures=await rpc(manager,'prepare_distribution',departuresDate,JSON.stringify([
+        data('territorial-wave-1',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10}),
+        data('territorial-wave-2',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10}),
+      ]));
+      assert.deepEqual((await items(departures)).map(item=>decision(item).driver_id),[other,other]);
+      await rpc(manager,'approve_distribution',departures,1);
+      const waves=await as(manager,`select distinct coalesce(r.departure_id::text,'first') wave from public.distribution_items i
+        join public.deliveries d on d.id=i.delivery_id join public.routes r on r.id=d.route_id where i.batch_id=$1`,[departures]);
+      assert.equal(waves.length,2);
+
+      const unknownDate='2026-11-22';
+      await rpc(manager,'set_territorial_driver_day',driver,unknownDate,0,false,100,1000);
+      await rpc(manager,'set_territorial_driver_day',other,unknownDate,0,true,100,1000);
+      const unknownRoute=await rpc(manager,'create_route','Carga já atribuída','Ensaio',unknownDate,other,null);
+      await pg.query(`insert into public.deliveries(route_id,position,customer,address,city,state,order_number)
+        values($1,1,'Destino de ensaio','Rua de Teste, 10','Guarulhos','SP','unknown-load')`,[unknownRoute]);
+      const unknownLoad=await rpc(manager,'prepare_distribution',unknownDate,JSON.stringify([
+        data('territorial-unknown-load',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10}),
+      ]));
+      assert.equal(decision((await items(unknownLoad))[0]).reason,'cep_driver_review');
+
+      const reviewDate='2026-11-23';
+      await rpc(manager,'set_driver_cargo_limit',driver,1,null);
+      await rpc(manager,'set_territorial_driver_day',driver,reviewDate,0,true,100,1000);
+      await rpc(manager,'set_territorial_driver_day',other,reviewDate,0,true,100,1000);
+      const reviewedBatch=await rpc(manager,'prepare_distribution',reviewDate,JSON.stringify([
+        data('territorial-reviewed',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10}),
+      ]));
+      const [reviewedItem]=await items(reviewedBatch);
+      assert.equal(decision(reviewedItem).driver_id,driver);
+      await rpc(manager,'review_distribution_item',reviewedBatch,1,reviewedItem.id,
+        JSON.stringify({postal_code:'09009000',address:'Rua de Teste, 10',city:'Guarulhos',state:'SP',district:'Centro'}),false,other,'Ajuste operacional');
+      assert.equal(decision((await items(reviewedBatch))[0]).driver_id,other);
+      await rpc(manager,'approve_distribution',reviewedBatch,2);
+      const [reviewedSaved]=await as(manager,`select r.driver_id from public.distribution_items i join public.deliveries d on d.id=i.delivery_id
+        join public.routes r on r.id=d.route_id where i.batch_id=$1`,[reviewedBatch]);
+      assert.equal(reviewedSaved.driver_id,other);
+
+      const riskPlan=randomUUID();
+      await rpc(manager,'begin_cep_driver_plan',riskPlan,'risk.xlsx','b'.repeat(64),'ROTA',2);
+      const riskMetadata={routes:['RISCO'],routeDrivers:{risco:[]},driverNames:[],lines:[3],risk:true,errors:[]};
+      await pg.query(`insert into private.cep_driver_plan_rows(plan_id,line_number,cep,driver_id,route_metadata)
+        values($1,1,'09009000',null,$2::jsonb),($1,2,'09009001',null,$3::jsonb)`,[riskPlan,JSON.stringify(metadata),JSON.stringify(riskMetadata)]);
+      await pg.query(`insert into private.distribution_addresses(cep,state,city,address,district,lat,lng)
+        values('09009001','SP','guarulhos','rua de teste, 10','centro',-23.46,-46.53)`);
+      await rpc(manager,'save_delivery_coverage',null,null,JSON.stringify({...rule(other,'09009001','09009001','Cobertura legada'),city:'Guarulhos'}));
+      await rpc(manager,'activate_territorial_base',riskPlan);
+      const risky=await rpc(manager,'prepare_distribution',departuresDate,JSON.stringify([
+        data('territorial-risk',{postal_code:'09009001',city:'Guarulhos',volumes:1,weight:10}),
+      ]));
+      const [riskItem]=await items(risky);
+      assert.equal(decision(riskItem).reason,'cep_driver_review');
+      assert.equal(decision(riskItem).driver_id,undefined);
+      await assert.rejects(rpc(manager,'approve_distribution',risky,1),/pendências/i);
+      await assert.rejects(rpc(manager,'review_distribution_item',risky,1,riskItem.id,
+        JSON.stringify({postal_code:'09009001',address:'Rua de Teste, 10',city:'Guarulhos',state:'SP',district:'Centro'}),false,other,'Revisão gerencial'),/elegível/i);
+    });
+    await t.test('ROTA.xlsx original prepara e aprova pedidos para dois perfis isolados', async(t)=>{
+      const path=process.env.ROTAS_ORIGINAL_WORKBOOK;
+      if(!path) {t.skip('Planilha original não fornecida.');return;}
+      const book=new Workbook();
+      await book.xlsx.load((await readFile(path)) as unknown as Parameters<typeof book.xlsx.load>[0]);
+      const territorialRows=readRouteWorkbook(book);
+      assert.ok(territorialRows);assert.equal(territorialRows.length,9050);
+      const selected=territorialRows.find(row=>!row.risk && row.routes.length===1 && Object.values(row.routeDrivers)[0]?.length===2);
+      assert.ok(selected);
+      const names=Object.values(selected.routeDrivers)[0];
+      const first=randomUUID(),second=randomUUID(),originalPlan=randomUUID();
+      for(const id of [first,second]) await pg.query('insert into auth.users(id,email) values($1,$2)',[id,`${id}@test.invalid`]);
+      await pg.query('update public.profiles set name=case when id=$1 then $3 else $4 end where id in ($1,$2)',[first,second,names[0],names[1]]);
+      await rpc(manager,'begin_cep_driver_plan',originalPlan,'ROTA.xlsx','e'.repeat(64),'ROTA',territorialRows.length);
+      // The route-workbook migration is not rerun. Its installed table shape
+      // is reconstructed above and receives the actual parsed workbook rows.
+      for(let start=0;start<territorialRows.length;start+=1000) {
+        const rows=territorialRows.slice(start,start+1000).map(({cep,...metadata},index)=>({line:start+index+1,cep,metadata}));
+        await pg.query(`insert into private.cep_driver_plan_rows(plan_id,line_number,cep,driver_id,route_metadata)
+          select $1,x.line,x.cep,null,x.metadata from jsonb_to_recordset($2::jsonb) as x(line integer,cep text,metadata jsonb)`,[originalPlan,JSON.stringify(rows)]);
+      }
+      await rpc(manager,'activate_territorial_base',originalPlan);
+      const mapped=await as(manager,'select route_number,driver_name from public.list_territorial_route_drivers($1)',[originalPlan]);
+      assert.equal(new Set(mapped.map(row=>row.route_number)).size,14);
+      assert.equal(new Set(mapped.map(row=>String(row.driver_name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR'))).size,15);
+      const plannedDate='2026-11-25';
+      await rpc(manager,'set_territorial_driver_day',first,plannedDate,0,true,100,1000);
+      await rpc(manager,'set_territorial_driver_day',second,plannedDate,0,true,100,1000);
+      await pg.query(`insert into private.distribution_addresses(cep,state,city,address,district,lat,lng)
+        values($1,'SP','guarulhos','rua de teste, 10','centro',-23.46,-46.53)`,[selected.cep]);
+      const batch=await rpc(manager,'prepare_distribution',plannedDate,JSON.stringify(Array.from({length:4},(_,index)=>
+        data(`original-workbook-${index}`,{postal_code:selected.cep,city:'Guarulhos',volumes:1,weight:10}))));
+      const assigned=(await items(batch)).map(item=>decision(item).driver_id);
+      assert.equal(assigned.filter(id=>id===first).length,2);
+      assert.equal(assigned.filter(id=>id===second).length,2);
+      await rpc(manager,'approve_distribution',batch,1);
+      for(const driverId of [first,second]) {
+        const visible=await as(driverId,`select d.id,r.driver_id from public.deliveries d join public.routes r on r.id=d.route_id
+          where d.delivery_reference like 'original-workbook-%'`);
+        assert.equal(visible.length,2);assert.ok(visible.every(row=>row.driver_id===driverId));
+      }
     });
   } finally {
     await pg.close();
