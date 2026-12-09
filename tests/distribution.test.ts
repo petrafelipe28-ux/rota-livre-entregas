@@ -835,7 +835,7 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       // Use the same RPC as the application's real batch importer, including
       // retries of identical chunks and verification of the persisted count.
       for(let start=0;start<territorialRows.length;start+=1000) {
-        const rows=territorialRows.slice(start,start+1000).map(({cep,...metadata})=>({cep,driver_id:null,route_metadata:metadata}));
+        const rows: Array<{cep: string; driver_id: null; route_metadata: Omit<import('../src/lib/cep-driver-import').RouteWorkbookRow, 'cep'>}> = territorialRows.slice(start,start+1000).map(({cep,...metadata})=>({cep,driver_id:null,route_metadata:metadata}));
         const expected=Math.min(start+1000,territorialRows.length);
         assert.equal(Number(await rpc(manager,'append_cep_driver_chunk',originalPlan,start/1000,JSON.stringify(rows))),expected);
         assert.equal(Number(await rpc(manager,'append_cep_driver_chunk',originalPlan,start/1000,JSON.stringify(rows))),expected);
