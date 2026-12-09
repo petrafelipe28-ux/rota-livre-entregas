@@ -30,8 +30,8 @@ function serverReducedMotion() { return true; }
 export default function Auth({ demo = false, reset = false, recovery = false }: { demo?: boolean; reset?: boolean; recovery?: boolean }) {
   const loginPending = useRef(false);
   const [hydrated, setHydrated] = useState(false);
-  // Authentication takes priority over decorative GPU work. Keep the static
-  // route-map background once the user starts interacting with the form.
+  // Keep the animated terrain mounted while the login form is in use.
+  // Lower its frame budget rather than stopping the movement.
   const [formEngaged, setFormEngaged] = useState(false);
   const reducedMotion = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, serverReducedMotion);
   useEffect(() => {
@@ -70,9 +70,10 @@ export default function Auth({ demo = false, reset = false, recovery = false }: 
   return (
     <div className="auth-page">
       <section className="auth-story">
-        {!reducedMotion && !formEngaged && <div className="auth-topography" aria-hidden="true">
+        {!reducedMotion && <div className="auth-topography" aria-hidden="true">
           <Topography color="#d5a15e" lineCount={20} lineWidth={1} speed={0.08} morph={0.05}
-            glow={0.15} depthOfField={0.2} fog={0.4} mouseInteraction={false} intro={false} dpr={1} />
+            glow={0.15} depthOfField={0.2} fog={0.4} mouseInteraction={false} intro={false}
+            dpr={0.65} maxFps={formEngaged || busy ? 15 : 24} maxCells={50000} />
         </div>}
         <div className="auth-brand">
           {/* A marca existente é compartilhada com o restante do sistema. */}
