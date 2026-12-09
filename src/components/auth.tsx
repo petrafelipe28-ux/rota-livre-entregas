@@ -1,6 +1,6 @@
 'use client';
 import { pilotPage } from '@/lib/guarulhos-pilot';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import {
   ArrowRight,
@@ -18,15 +18,34 @@ import { Logo, Field, Busy } from './ui';
 import './auth-redesign.css';
 import { RecoveryForm } from './password-recovery';
 const Topography = dynamic(() => import('./react-bits-topography/Topography'), { ssr: false });
+const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
+function subscribeReducedMotion(callback: () => void) {
+  const query = window.matchMedia(reducedMotionQuery);
+  query.addEventListener('change', callback);
+  return () => query.removeEventListener('change', callback);
+}
+function prefersReducedMotion() { return window.matchMedia(reducedMotionQuery).matches; }
+function serverReducedMotion() { return true; }
+
 export default function Auth({ demo = false, reset = false, recovery = false }: { demo?: boolean; reset?: boolean; recovery?: boolean }) {
   const loginPending = useRef(false);
+  const [hydrated, setHydrated] = useState(false);
+  // Keep the animated terrain mounted while the login form is in use.
+  // Lower its frame budget rather than stopping the movement.
+  const [formEngaged, setFormEngaged] = useState(false);
+  const reducedMotion = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, serverReducedMotion);
+  useEffect(() => {
+    // Prevent native form submission before React attaches the handler.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHydrated(true);
+  }, []);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [show, setShow] = useState(false),
     [email, setEmail] = useState('');
   async function login(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (loginPending.current) return;
+    if (!hydrated || loginPending.current) return;
     loginPending.current = true;
     setBusy(true);
     setError('');
@@ -51,10 +70,11 @@ export default function Auth({ demo = false, reset = false, recovery = false }: 
   return (
     <div className="auth-page">
       <section className="auth-story">
-        <div className="auth-topography" aria-hidden="true">
+        {!reducedMotion && <div className="auth-topography" aria-hidden="true">
           <Topography color="#d5a15e" lineCount={20} lineWidth={1} speed={0.08} morph={0.05}
-            glow={0.15} depthOfField={0.2} fog={0.4} mouseInteraction={false} intro={false} dpr={1} />
-        </div>
+            glow={0.15} depthOfField={0.2} fog={0.4} mouseInteraction={false} intro={false}
+            dpr={0.65} maxFps={formEngaged || busy ? 15 : 24} maxCells={50000} />
+        </div>}
         <div className="auth-brand">
           {/* A marca existente é compartilhada com o restante do sistema. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -64,7 +84,8 @@ export default function Auth({ demo = false, reset = false, recovery = false }: 
           <span className="auth-product-caption">SOFTWARE LOGÍSTICO</span>
         </div>
       </section>
-      <section className="auth-form">
+      <section className="auth-form" onFocusCapture={() => setFormEngaged(true)}
+        onPointerDownCapture={() => setFormEngaged(true)}>
         <div className="auth-mobile-logo">
           <Logo full />
         </div>
@@ -106,6 +127,7 @@ export default function Auth({ demo = false, reset = false, recovery = false }: 
                 <Field label="E-mail">
                   <input
                     name="email"
+                    disabled={!hydrated}
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
                     type="email"
@@ -119,6 +141,7 @@ export default function Auth({ demo = false, reset = false, recovery = false }: 
                   <span className="password-wrap">
                     <input
                       name="password"
+                      disabled={!hydrated}
                       type={show ? 'text' : 'password'}
                       autoComplete="current-password"
                       placeholder="Sua senha"
@@ -141,7 +164,7 @@ export default function Auth({ demo = false, reset = false, recovery = false }: 
                 )}
                 <button
                   className="btn primary large"
-                  disabled={busy}
+                  disabled={!hydrated || busy}
                   type="submit"
                 >
                   {busy ? (

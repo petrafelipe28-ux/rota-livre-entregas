@@ -1,6 +1,15 @@
 import type { NextConfig } from 'next';
 const config: NextConfig = {
   poweredByHeader: false,
+  // XLSX handling uses the document Workbook API, not the Node streaming/S3 API.
+  // ExcelJS ships a browser bundle without unzipper's optional AWS adapter.
+  webpack(config) {
+    config.resolve.alias = {
+      ...config.resolve.alias,
+      'exceljs$': 'exceljs/dist/exceljs.min.js',
+    };
+    return config;
+  },
   async headers() {
     return [
       {
