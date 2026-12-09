@@ -30,6 +30,9 @@ function serverReducedMotion() { return true; }
 export default function Auth({ demo = false, reset = false, recovery = false }: { demo?: boolean; reset?: boolean; recovery?: boolean }) {
   const loginPending = useRef(false);
   const [hydrated, setHydrated] = useState(false);
+  // Authentication takes priority over decorative GPU work. Keep the static
+  // route-map background once the user starts interacting with the form.
+  const [formEngaged, setFormEngaged] = useState(false);
   const reducedMotion = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, serverReducedMotion);
   useEffect(() => {
     // Prevent native form submission before React attaches the handler.
@@ -67,7 +70,7 @@ export default function Auth({ demo = false, reset = false, recovery = false }: 
   return (
     <div className="auth-page">
       <section className="auth-story">
-        {!reducedMotion && <div className="auth-topography" aria-hidden="true">
+        {!reducedMotion && !formEngaged && <div className="auth-topography" aria-hidden="true">
           <Topography color="#d5a15e" lineCount={20} lineWidth={1} speed={0.08} morph={0.05}
             glow={0.15} depthOfField={0.2} fog={0.4} mouseInteraction={false} intro={false} dpr={1} />
         </div>}
@@ -80,7 +83,8 @@ export default function Auth({ demo = false, reset = false, recovery = false }: 
           <span className="auth-product-caption">SOFTWARE LOGÍSTICO</span>
         </div>
       </section>
-      <section className="auth-form">
+      <section className="auth-form" onFocusCapture={() => setFormEngaged(true)}
+        onPointerDownCapture={() => setFormEngaged(true)}>
         <div className="auth-mobile-logo">
           <Logo full />
         </div>
