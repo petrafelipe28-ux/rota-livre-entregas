@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// Exercise the real decorative canvas; do not disable motion to make login pass.
+test.use({ reducedMotion: 'no-preference' });
+
 for (const role of ['manager', 'driver'] as const) {
   test(`o perfil ${role} abre seu painel depois do login`, async ({ page }) => {
     const user = { id: '8ed70898-39ff-4f7c-98b9-144b84680323', aud: 'authenticated', role: 'authenticated', email: 'pessoa@example.test' };
@@ -22,6 +25,7 @@ for (const role of ['manager', 'driver'] as const) {
     await page.goto('/');
     await page.getByLabel('E-mail').fill('pessoa@example.test');
     await page.getByLabel('Senha', { exact: true }).fill('senha-de-teste-123');
+    await expect(page.locator('.auth-topography canvas')).toBeVisible();
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toHaveCount(0);
     await expect(page.getByText(role === 'manager' ? 'Visão geral' : 'Minhas entregas').first()).toBeVisible();
@@ -39,6 +43,8 @@ test('falha na chave do serviço não é apresentada como senha inválida', asyn
   await page.goto('/');
   await page.getByLabel('E-mail').fill('pessoa@example.test');
   await page.getByLabel('Senha', { exact: true }).fill('senha-de-teste-123');
+  await expect(page.locator('.auth-topography canvas')).toBeVisible();
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('p[role="alert"]')).toContainText('serviço de autenticação');
+  await expect(page.locator('.auth-topography canvas')).toBeVisible();
 });

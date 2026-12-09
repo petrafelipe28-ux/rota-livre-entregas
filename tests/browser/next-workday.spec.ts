@@ -1,20 +1,30 @@
 import { expect, test } from '@playwright/test';
 
-test('gestor abre transferência no próprio Guarulhos e consulta prévia', async ({ page }) => {
+test('gestor revisa a próxima rota na Agenda V2 sem gravar antes de confirmar', async ({ page }) => {
   await page.goto('/demo?mapa=guarulhos');
   await page.getByLabel('Alternar perfil demonstrativo').selectOption('demo-manager');
-  await page.getByRole('button', { name: 'Transferir entregas para o próximo dia' }).click();
-  const transfer = page.getByRole('button', {
-    name: 'Mover entregas para o próximo dia de trabalho',
-  });
-  await expect(transfer).toBeEnabled();
-  await transfer.click();
-  await expect(page.getByRole('heading', {
-    name: 'Transferir para o próximo dia de trabalho',
-  })).toBeVisible();
-  await page.getByRole('checkbox', { name: /Papelaria Nova Página|Café da Praça|Mercado Primavera|Farmácia Horizonte/ }).first().check();
-  await page.getByRole('button', { name: 'Consultar prévia financeira' }).click();
-  await expect(page.getByText('Próximo dia de trabalho:')).toBeVisible();
-  await expect(page.getByText('Total projetado:')).toBeVisible();
+  const menu = page.getByRole('button', { name: 'Abrir menu' });
+  if (await menu.isVisible()) await menu.click();
+  await page.locator('.sidebar').getByRole('button', { name: /Rotas de entrega/ }).click();
+  await page.locator('.operation-driver-card').filter({ hasText: 'Ana Lima' }).click();
+  const agenda = page.getByRole('region', { name: 'Agenda do motorista' });
+  await expect(agenda).toBeVisible();
+  const third = agenda.getByRole('checkbox', { name: /Café da Praça/ });
+  await expect(third).toBeChecked();
+  await expect(third).toBeDisabled();
+  await agenda.getByRole('checkbox', { name: /Papelaria Nova Página/ }).check();
+  await expect(agenda.getByText('Próxima rota:')).toBeVisible();
+  await expect(agenda.getByText('Total de entregas selecionadas:')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Valores da saída' })).toBeVisible();
+  await expect(agenda.getByRole('button', { name: 'Criar rota do próximo dia' })).toBeEnabled();
+  const before = await page.evaluate(() => localStorage.getItem('rota-livre:guarulhos:v2:simulacao'));
+  await agenda.getByRole('button', { name: 'Criar rota do próximo dia' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Confirmar criação da rota' })).toBeVisible();
+  await expect(dialog).toContainText('Papelaria Nova Página');
+  await expect(dialog).toContainText('Café da Praça');
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('rota-livre:guarulhos:v2:simulacao'))).toBe(before);
   await expect(page.getByRole('region', { name: 'Controles da demonstração' })).toContainText('Dados fictícios');
 });
