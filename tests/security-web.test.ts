@@ -8,6 +8,7 @@ test('API limita solicitações e só usa a chave de serviço após autorizaçã
   const settings = {
     NEXT_PUBLIC_SUPABASE_URL: 'https://supabase.example.invalid',
     NEXT_PUBLIC_SUPABASE_ANON_KEY: 'fake-public-key',
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'fake-publishable-key',
     SUPABASE_SERVICE_ROLE_KEY: 'fake-server-secret',
   };
   const previous = Object.fromEntries(Object.keys(settings).map((key) => [key, process.env[key]]));
@@ -19,6 +20,7 @@ test('API limita solicitações e só usa a chave de serviço após autorizaçã
     }
   });
 
+  let expectedPublicKey = settings.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   let sessionValid = true;
   let allowed = true;
   let quota = true;
@@ -29,6 +31,9 @@ test('API limita solicitações e só usa a chave de serviço após autorizaçã
     const headers = new Headers(init?.headers);
     assert.equal(url.hostname, 'supabase.example.invalid');
     requests.push(url.pathname);
+    if (url.pathname !== '/auth/v1/admin/users') {
+      assert.equal(headers.get('apikey'), expectedPublicKey);
+    }
     if (url.pathname === '/auth/v1/user') {
       if (!sessionValid) return Response.json({ message: 'private-debug' }, { status: 401 });
       return Response.json({ id: '9fd2b31f-65b2-4d18-a62d-0c184daa7241' });
@@ -36,7 +41,6 @@ test('API limita solicitações e só usa a chave de serviço após autorizaçã
     if (url.pathname.endsWith('/is_manager')) return Response.json(allowed);
     if (url.pathname.endsWith('/reserve_driver_admin_action')) return Response.json(quota);
     if (url.pathname.endsWith('/set_driver_active')) {
-      assert.equal(headers.get('apikey'), settings.NEXT_PUBLIC_SUPABASE_ANON_KEY);
       return Response.json(changed);
     }
     if (url.pathname === '/auth/v1/admin/users') {
@@ -100,6 +104,12 @@ test('API limita solicitações e só usa a chave de serviço após autorizaçã
   assert.equal((await PATCH(request(activation, 'PATCH'))).status, 200);
   changed = 'not_found';
   assert.equal((await PATCH(request(activation, 'PATCH'))).status, 404);
+
+  // Exercise the legacy fallback independently of inherited CI environment.
+  delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  expectedPublicKey = settings.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  changed = 'ok';
+  assert.equal((await PATCH(request(activation, 'PATCH'))).status, 200);
 });
 
 test('CSP troca o nonce e isola a demonstração do Supabase', (t) => {
