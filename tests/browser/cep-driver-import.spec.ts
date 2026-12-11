@@ -36,6 +36,9 @@ test('gestor confere as abas ROTA e MOTORISTAS sem substituir nomes ou duplicar 
   await subnav.getByRole('button',{name:'Selecionar arquivo'}).click();
   await expect(page.getByLabel('Selecionar planilha de CEP e motorista')).toBeVisible();
   await subnav.getByRole('button',{name:'Visão geral'}).click();
+  await expect(page.getByRole('heading',{name:'Visão geral da importação'})).toBeVisible();
+  await expect(page.getByText('Prévia · não gravada',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Conferir vínculos',exact:true})).toBeVisible();
   await expect(page.getByText('3 linhas lidas')).toBeVisible();
   await expect(page.getByText('1 linhas repetidas')).toBeVisible();
   await expect(page.locator('.territorial-steps')).toHaveCount(0);
@@ -158,8 +161,8 @@ test('gestor vê vínculos persistidos e não recebe CEPs legados quando a pesqu
     await expect(page.getByRole('heading',{name:'Central de Gestão Territorial'})).toBeVisible();
     await expect(page.getByRole('navigation',{name:'Navegação territorial'})).toHaveCount(0);
     const refresh=page.getByRole('button',{name:'Atualizar dados',exact:true});
-    await expect(refresh.locator('[data-truck-loader]')).toBeVisible();
-    await expect(refresh.locator('.status-mark')).toHaveCount(0);
+    await expect(refresh.locator('.status-mark')).toBeVisible();
+    await expect(refresh.locator('[data-truck-loader]')).toHaveCount(0);
     await page.getByRole('button',{name:'Abrir base salva',exact:true}).click();
     await expect(page.getByRole('navigation',{name:'Navegação territorial'})).toHaveCount(0);
     await page.getByRole('button',{name:'Consultar',exact:true}).click();
