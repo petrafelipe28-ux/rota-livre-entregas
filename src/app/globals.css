@@ -4355,3 +4355,11 @@ border-top: none;
 @media (max-width:640px) { .territorial-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .territorial-tabs button { min-width:0; text-align:left; } .territorial-steps { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .territorial-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; align-items:end; margin:18px 0; }
 .territorial-filters .field { margin:0; }
+
+/* Subnavegação compacta da importação: separa o arquivo da conferência. */
+.territorial-import-subtabs { display:flex; flex-wrap:wrap; gap:6px; border-bottom:1px solid #e5d9cb; margin:16px 0 22px; padding-bottom:8px; }
+.territorial-import-subtabs button { border:1px solid transparent; border-radius:7px; background:transparent; padding:9px 14px; color:#684653; font:inherit; font-weight:600; cursor:pointer; }
+.territorial-import-subtabs button[aria-pressed="true"] { background:#f2e7dd; color:#592336; border-color:#e3d3c3; }
+.territorial-import-subtabs button:focus-visible { outline:2px solid #cba95f; outline-offset:2px; }
+.territorial-import-subtabs button:disabled { cursor:wait; opacity:.65; }
+.territorial-import-review { min-width:0; }
