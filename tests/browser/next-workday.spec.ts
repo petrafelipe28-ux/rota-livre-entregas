@@ -4,13 +4,13 @@ test('gestor revisa a próxima rota na Agenda V2 sem gravar antes de confirmar',
   await page.goto('/demo?mapa=guarulhos');
   await page.getByLabel('Alternar perfil demonstrativo').selectOption('demo-manager');
   await expect(page.getByRole('region', { name: 'Acessar funcionalidades novas' })).toBeVisible();
+  const sidebar = page.locator('#main-sidebar');
   const mobile = (page.viewportSize()?.width ?? 1440) <= 760;
   const menu = page.locator(mobile ? 'button.mobile-menu' : 'button.desktop-menu');
   await expect(menu).toBeVisible();
   await expect(menu).toHaveAttribute('aria-expanded', /^(true|false)$/);
   if (await menu.getAttribute('aria-expanded') === 'false') await menu.click();
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
-  const sidebar = page.locator('#main-sidebar');
   if (mobile) await expect(sidebar).toHaveClass(/\bis-open\b/);
   const routes = sidebar.getByRole('button', { name: /Rotas de entrega/ });
   await expect(routes).toBeInViewport();

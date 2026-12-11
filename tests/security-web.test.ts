@@ -52,7 +52,7 @@ test('API limita solicitações e só usa a chave de serviço após autorizaçã
     throw new Error('Chamada inesperada no teste local');
   });
 
-  const input = JSON.stringify({ name: 'Pessoa Teste', email: 'rota@example.invalid', password: 'senha-so-de-teste' });
+  const input = JSON.stringify({ name: 'Pessoa Teste', email: 'rota@example.invalid', password: 'abc123XYZ789' });
   const request = (
     body: BodyInit,
     method = 'POST',
@@ -91,6 +91,8 @@ test('API limita solicitações e só usa a chave de serviço após autorizaçã
     ...JSON.parse(input),
     role: 'manager',
   })))).status, 400);
+  assert.equal((await POST(request(JSON.stringify({ ...JSON.parse(input), password: 'abc123XYZ78' })))).status, 400);
+  assert.ok(!requests.includes('/auth/v1/admin/users'));
   quota = false;
   const limited = await POST(request(input));
   assert.equal(limited.status, 429);
