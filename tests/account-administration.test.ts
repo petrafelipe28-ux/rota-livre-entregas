@@ -1,0 +1,67 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { GET, POST, PUT } from '../src/app/api/accounts/route';
+
+test('administração de contas valida sessão, perfil, cota e campos antes de usar Auth Admin',async t=>{
+  const settings={NEXT_PUBLIC_SUPABASE_URL:'https://accounts.example.invalid',NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'test-publishable',SUPABASE_SERVICE_ROLE_KEY:'test-secret'};
+  const previous=Object.fromEntries(Object.keys(settings).map(key=>[key,process.env[key]]));
+  Object.assign(process.env,settings);
+  t.after(()=>{for(const [key,value] of Object.entries(previous)){if(value===undefined) delete process.env[key];else process.env[key]=value;}});
+  const actor='9fd2b31f-65b2-4d18-a62d-0c184daa7241',target='9fd2b31f-65b2-4d18-a62d-0c184daa7242';
+  let allowed=true,quota=true,exists=true,sessionValid=true,adminCalls=0;
+  let last:Record<string,unknown>={};
+  t.mock.method(globalThis,'fetch',async (input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=new URL(String(input));const headers=new Headers(init?.headers);
+    assert.equal(url.hostname,'accounts.example.invalid');
+    if(url.pathname==='/auth/v1/user') return sessionValid?Response.json({id:actor}):Response.json({message:'invalid session'},{status:401});
+    if(url.pathname.endsWith('/account_admin_allowed'))return Response.json(allowed);
+    if(url.pathname.endsWith('/reserve_driver_admin_action'))return Response.json(quota);
+    if(url.pathname==='/rest/v1/profiles')return Response.json(exists?[{id:target,name:'Pessoa Teste',role:'manager',active:true}]:[]);
+    if(url.pathname.startsWith('/auth/v1/admin/users')){
+      assert.equal(headers.get('apikey'),settings.SUPABASE_SERVICE_ROLE_KEY);adminCalls++;
+      if(init?.body)last=JSON.parse(String(init.body));
+      return Response.json({id:target,email:'teste@example.invalid',user_metadata:{name:'Pessoa Teste'},app_metadata:{},aud:'authenticated'});
+    }
+    throw new Error('Chamada inesperada: '+url.pathname);
+  });
+  const req=(method:string,body?:object,token='Bearer fake.token.signature',id=target)=>new Request('https://app.example.invalid/api/accounts?id='+id,{method,headers:{authorization:token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+  const create={name:'Pessoa Teste',email:'teste@example.invalid',password:'SenhaTeste123',role:'manager'};
+  assert.equal((await GET(req('GET',undefined,''))).status,401);
+  sessionValid=false;assert.equal((await POST(req('POST',create))).status,401);sessionValid=true;
+  allowed=false;
+  assert.equal((await GET(req('GET'))).status,403);
+  assert.equal((await POST(req('POST',create))).status,403);
+  assert.equal((await PUT(req('PUT',{id:target,password:'SenhaTeste123'}))).status,403);
+  assert.equal(adminCalls,0);
+  allowed=true;
+  assert.equal((await POST(req('POST',{...create,role:'admin'}))).status,400);
+  assert.equal((await POST(req('POST',{...create,password:'curta'}))).status,400);
+  assert.equal((await PUT(req('PUT',{id:target,role:'manager'}))).status,400);
+  assert.equal((await PUT(req('PUT',{id:target,password:'curta'}))).status,400);
+  assert.equal((await PUT(req('PUT',{id:target}))).status,400);
+  assert.equal(adminCalls,0);
+  quota=false;assert.equal((await POST(req('POST',create))).status,429);quota=true;
+  exists=false;assert.equal((await GET(req('GET'))).status,404);assert.equal((await PUT(req('PUT',{id:target,name:'Novo Nome'}))).status,404);exists=true;
+  assert.equal(adminCalls,0);
+  const created=await POST(req('POST',create));
+  assert.equal(created.status,201);
+  assert.equal(created.headers.get('Cache-Control'),'no-store');
+  assert.deepEqual(await created.json(),{id:target});
+  assert.equal((last.app_metadata as {rotas_admin_action:{role:string}}).rotas_admin_action.role,'manager');
+  assert.deepEqual(last.user_metadata,{name:'Pessoa Teste'});
+  const account=await GET(req('GET'));
+  assert.equal(account.status,200);
+  assert.deepEqual(await account.json(),{id:target,name:'Pessoa Teste',role:'manager',email:'teste@example.invalid'});
+  const edited=await PUT(req('PUT',{id:target,name:'Novo Nome',email:'novo@example.invalid'}));
+  assert.equal(edited.status,200);
+  assert.equal(last.email,'novo@example.invalid');
+  assert.equal(last.email_confirm,true);
+  assert.equal(Object.hasOwn(last,'password'),false);
+  assert.equal(Object.hasOwn(last,'role'),false);
+  assert.equal((last.app_metadata as {rotas_admin_action:{actor:string}}).rotas_admin_action.actor,actor);
+  const passwordOnly=await PUT(req('PUT',{id:target,password:'OutraSenha123'}));
+  assert.equal(passwordOnly.status,200);
+  assert.equal(last.password,'OutraSenha123');
+  assert.equal(Object.hasOwn(last,'email'),false);
+  assert.doesNotMatch(await passwordOnly.text(),/OutraSenha123/);
+});
