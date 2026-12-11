@@ -2,11 +2,12 @@
 // Keep a 60 Hz goal while reducing raster and geometry cost first. The lower
 // cadence profiles are explicit contingency modes, not a false 60 FPS claim.
 const profiles = Object.freeze([
-  { fps: 15, dpr: 0.30, maxCells: 1200, maxPixels: 24000 },
-  { fps: 24, dpr: 0.35, maxCells: 1800, maxPixels: 32000 },
-  { fps: 30, dpr: 0.40, maxCells: 2500, maxPixels: 48000 },
-  { fps: 45, dpr: 0.42, maxCells: 3500, maxPixels: 64000 },
+  { fps: 15, dpr: 0.30, maxCells: 2000, maxPixels: 24000 },
+  { fps: 24, dpr: 0.35, maxCells: 2500, maxPixels: 36000 },
+  { fps: 30, dpr: 0.40, maxCells: 4000, maxPixels: 64000 },
+  { fps: 45, dpr: 0.45, maxCells: 5000, maxPixels: 80000 },
   { fps: 60, dpr: 0.45, maxCells: 5000, maxPixels: 80000 },
+  { fps: 60, dpr: 0.50, maxCells: 6500, maxPixels: 100000 },
   { fps: 60, dpr: 0.55, maxCells: 8000, maxPixels: 120000 },
   { fps: 60, dpr: 0.65, maxCells: 12000, maxPixels: 220000 },
   { fps: 60, dpr: 0.85, maxCells: 24000, maxPixels: 440000 },
@@ -36,6 +37,7 @@ export function createQualityController({ maxFps = 60, dpr = 1, maxCells = 80000
   }
   let index = Math.min(levels.length - 1, levels.findLastIndex(q => q.fps <= 60 && q.dpr <= 0.55 && q.maxCells <= 8000 && q.maxPixels <= 120000));
   index = Math.max(0, index);
+  const goalIndex = levels.findIndex(p => p.fps >= Math.min(60, cap.fps));
   let deadline = null, lastRaf = null, lastFrame = null, start = null, changedAt = -Infinity;
   let intervals = [], cpu = [], rafIntervals = [], longTasks = 0, good = 0, bad = 0;
   let fastestCadence = Infinity, smoothedRatio = null, report = null, frames = 0;
@@ -89,7 +91,9 @@ export function createQualityController({ maxFps = 60, dpr = 1, maxCells = 80000
     let transition = 'none';
     // React rapidly to gross overload, but recover slowly to avoid oscillation.
     if (index > 0 && ((severe && now - changedAt >= 1000) || (bad >= 2 && now - changedAt >= 2000))) {
-      index = Math.max(0, index - (severe ? 3 : 1)); transition = 'down';
+      // Exhaust the 60 FPS quality levels before reducing the target cadence.
+      const floor = index > goalIndex ? goalIndex : 0;
+      index = Math.max(floor, index - (severe ? 3 : 1)); transition = 'down';
     } else if (good >= 5 && canRaise && now - changedAt >= 6000) {
       index++; transition = 'up';
     }

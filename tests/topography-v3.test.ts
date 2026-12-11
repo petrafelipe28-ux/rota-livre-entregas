@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createQualityController, activeDelta } from '../src/components/react-bits-topography/quality-controller.mjs';
-import { rasterSize, fitMeshCell, bloomPlan } from '../src/components/react-bits-topography/graphics-quality.mjs';
+import { rasterSize, fitMeshCell, bloomPlan, terrainSampling, fieldCacheKey } from '../src/components/react-bits-topography/graphics-quality.mjs';
 
 function run(hz: number, duration: number, maxFps = 60, cpu = 0.4) {
   const controller = createQualityController({ maxFps });
@@ -14,7 +14,7 @@ function run(hz: number, duration: number, maxFps = 60, cpu = 0.4) {
 test('stalled callbacks cannot masquerade as a healthy refresh rate', () => {
   const q = run(4.5, 7000);
   assert.ok(q.quality.maxCells <= 2500);
-  assert.ok(q.quality.maxPixels <= 48000);
+  assert.ok(q.quality.maxPixels <= 36000);
 });
 test('healthy 60 Hz restores visual detail but never exceeds its FPS cap', () => {
   const q = run(60, 45000);
@@ -45,4 +45,33 @@ test('visibility reset preserves time semantics and original four-level quality'
   assert.equal(activeDelta(null,9000),0);
   assert.equal(activeDelta(1000,1500),0.5);
   assert.deepEqual(bloomPlan({dpr:1},true),{count:4,scale:0.5});
+});
+
+test('60 FPS quality tiers are exhausted before lowering cadence', () => {
+  const q = run(4.5, 2000);
+  assert.equal(q.quality.fps, 60);
+  assert.ok(q.quality.maxCells < 8000);
+});
+test('decorative terrain caches dense contour field and decimates geometry only on baked path', () => {
+  const settings = {mouseInteraction:false,markers:-1,maxCells:5000};
+  assert.deepEqual(terrainSampling(true,true,settings,false),{cache:true,stride:2});
+  assert.deepEqual(terrainSampling(true,false,settings,false),{cache:false,stride:1});
+  assert.deepEqual(terrainSampling(true,true,{...settings,mouseInteraction:true},false),{cache:false,stride:1});
+  assert.deepEqual(terrainSampling(true,true,settings,true),{cache:false,stride:1});
+  assert.equal(terrainSampling(true,true,{...settings,maxCells:80000},false).stride,1);
+});
+test('field cache invalidates on origin, geometry, scale or detail changes', () => {
+  const grid = {k0:2,m0:3,camX:10,camZ:20,columns:55,rows:60,cell:0.12};
+  const key = fieldCacheKey(grid,1,0.35,0.0021);
+  assert.equal(fieldCacheKey(grid,1,0.35,0.0029),key);
+  assert.notEqual(fieldCacheKey({...grid,camX:11},1,0.35,0.0021),key);
+  assert.notEqual(fieldCacheKey(grid,1.1,0.35,0.0021),key);
+  assert.notEqual(fieldCacheKey(grid,1,0.40,0.0021),key);
+  assert.notEqual(fieldCacheKey(grid,1,0.35,0.0041),key);
+});
+test('raster cap also protects narrow and hardware-limited render targets', () => {
+  for (const [w,h] of [[1,100000],[100000,1],[7680,4320]]) {
+    const r = rasterSize(w,h,2,24000,2048);
+    assert.ok(r.width*r.height<=24000 && r.width<=2048 && r.height<=2048);
+  }
 });

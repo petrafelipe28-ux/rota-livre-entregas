@@ -1,5 +1,5 @@
 import { createQualityController, activeDelta } from './quality-controller.mjs';
-import { bloomPlan, createGpuTimer, createFrameMonitor, rasterSize, fitMeshCell } from './graphics-quality.mjs';
+import { bloomPlan, createGpuTimer, createFrameMonitor, rasterSize, fitMeshCell, terrainSampling, fieldCacheKey } from './graphics-quality.mjs';
 const FOV = 0.32;
 const ORBIT = 9;
 const NEAR = 0.05;
@@ -709,7 +709,7 @@ export function startEngine(canvas, initialSettings, env) {
     const parallel = gl.getExtension('KHR_parallel_shader_compile');
     const floatTargets = !!gl.getExtension('EXT_color_buffer_float');
     const textureLimit = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
-    const terrain = link(gl, terrainVertex(floatTargets), terrainFragment(floatTargets));
+    let terrain = link(gl, terrainVertex(floatTargets), terrainFragment(floatTargets));
     let fieldProgram = floatTargets ? link(gl, FULLSCREEN, FIELD) : null;
     let sculptProgram = floatTargets ? link(gl, FULLSCREEN, SCULPT) : null;
     const downProgram = link(gl, FULLSCREEN, DOWNSAMPLE);
@@ -732,7 +732,15 @@ export function startEngine(canvas, initialSettings, env) {
     const settle = () => {
       fieldProgram = optional(fieldProgram);
       sculptProgram = optional(sculptProgram);
-      return [terrain, downProgram, blurProgram, compositeProgram, markerProgram].every(item => resolve(gl, item));
+      // A baked terrain must never sample an absent field. If the float path
+      // fails to link, compile the original procedural path instead.
+      if (floatTargets && (!fieldProgram || !resolve(gl, terrain))) {
+        if (fieldProgram) gl.deleteProgram(fieldProgram.program);
+        fieldProgram = null;
+        gl.deleteProgram(terrain.program);
+        terrain = link(gl, terrainVertex(false), terrainFragment(false));
+      }
+      return Boolean(terrain) && [terrain, downProgram, blurProgram, compositeProgram, markerProgram].every(item => resolve(gl, item));
     };
     if (!parallel && !settle()) {
       current().forEach(item => gl.deleteProgram(item.program));
@@ -772,10 +780,11 @@ export function startEngine(canvas, initialSettings, env) {
       height: 0
     });
 
-    const allocate = (target, width, height, withDepth) => {
-      if (target.texture && target.width === width && target.height === height) return;
+    const allocate = (target, width, height, withDepth, internal = format) => {
+      if (target.texture && target.width === width && target.height === height && target.format === internal) return;
       if (target.texture) gl.deleteTexture(target.texture);
-      target.texture = createTexture(width, height, format, gl.CLAMP_TO_EDGE);
+      target.texture = createTexture(width, height, internal, gl.CLAMP_TO_EDGE);
+      target.format = internal;
       target.width = width;
       target.height = height;
       gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
@@ -804,13 +813,15 @@ export function startEngine(canvas, initialSettings, env) {
     const blank = createTexture(1, 1, gl.RGBA8, gl.REPEAT);
     const field = { texture: null, heights: null, framebuffer: gl.createFramebuffer(), width: 0, height: 0 };
     let sculptIndex = 0;
+    let cachedFieldKey = null, fieldBakes = 0, fieldHits = 0;
+    let meshStride = 1, gridCells = 0, singleTerrain = false;
 
     const reserveField = (width, height) => {
       if (field.texture && width <= field.width && height <= field.height) return;
       if (field.texture) gl.deleteTexture(field.texture);
       if (field.heights) gl.deleteTexture(field.heights);
-      field.width = Math.max(width, Math.ceil(field.width * 1.25), 64);
-      field.height = Math.max(height, Math.ceil(field.height * 1.25), 64);
+      field.width = Math.min(textureLimit, Math.max(width, Math.ceil(field.width * 1.25), 64));
+      field.height = Math.min(textureLimit, Math.max(height, Math.ceil(field.height * 1.25), 64));
       field.texture = createTexture(field.width, field.height, gl.RGBA16F, gl.CLAMP_TO_EDGE);
       field.heights = createTexture(field.width, field.height, gl.R32F, gl.CLAMP_TO_EDGE);
       gl.bindTexture(gl.TEXTURE_2D, field.heights);
@@ -1035,7 +1046,13 @@ export function startEngine(canvas, initialSettings, env) {
       });
 
       gl.bindVertexArray(vao);
-      if (fieldProgram) {
+      const sampling = terrainSampling(Boolean(adaptive), Boolean(fieldProgram), s, pulses.length > 0 || state.sculptLife > 0);
+      meshStride = sampling.stride;
+      gridCells = layout.columns * layout.rows;
+      const fieldKey = sampling.cache ? fieldCacheKey(layout, state.scale, s.detail, state.morph) : null;
+      if (fieldProgram && (fieldKey === null || fieldKey !== cachedFieldKey)) {
+        cachedFieldKey = fieldKey;
+        fieldBakes++;
         const width = layout.columns + 7;
         const height2 = layout.rows + 7;
         reserveField(width, height2);
@@ -1055,7 +1072,7 @@ export function startEngine(canvas, initialSettings, env) {
         gl.disable(gl.DEPTH_TEST);
         gl.disable(gl.BLEND);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-      }
+      } else if (fieldProgram) fieldHits++;
 
       const drawTerrain = (pixel, width, targetHeight, stride) => {
         gl.viewport(0, 0, width, targetHeight);
@@ -1081,7 +1098,7 @@ export function startEngine(canvas, initialSettings, env) {
         gl.uniformMatrix4fv(u.uViewProj, false, matrix);
         gl.uniform1f(u.uDetail, s.detail);
         gl.uniform1f(u.uLines, s.lineCount);
-        gl.uniform1f(u.uLineWidth, adaptive && s.dpr <= 0.65 ? Math.max(0.62, s.lineWidth * pixel) : s.lineWidth * pixel);
+        gl.uniform1f(u.uLineWidth, adaptive && s.dpr <= 0.65 ? Math.max(0.53, s.lineWidth * pixel) : s.lineWidth * pixel);
         gl.uniform1f(u.uMajor, s.majorLines ? 1 : 0);
         gl.uniform3fv(u.uColor, color);
         gl.uniform1f(u.uBrightness, s.brightness);
@@ -1157,6 +1174,7 @@ export function startEngine(canvas, initialSettings, env) {
       // For constrained profiles render the terrain once and derive its halo
       // from that same image. Full quality preserves the original two passes.
       const reuseScene = bloom && Boolean(adaptive) && s.maxCells <= 24000;
+      singleTerrain = reuseScene || !bloom;
       if (bloom) {
         const plan = bloomPlan(s, s.adaptiveBloom);
         const width = Math.max(1, Math.round(canvas.width * plan.scale));
@@ -1166,7 +1184,9 @@ export function startEngine(canvas, initialSettings, env) {
         for (const pair of levels.slice(bloomCount)) for (const target of pair) {
           if (target.texture) { gl.deleteTexture(target.texture); target.texture=null; target.width=target.height=0; }
         }
-        allocate(source, reuseScene ? canvas.width : width, reuseScene ? canvas.height : targetHeight, true);
+        // Terrain output is bounded to [0,1]; an 8-bit shared source reduces
+        // the bandwidth of the constrained path without changing full quality.
+        allocate(source, reuseScene ? canvas.width : width, reuseScene ? canvas.height : targetHeight, true, reuseScene ? gl.RGBA8 : format);
         activeLevels.forEach((pair, index) => {
           const w = Math.max(1, Math.round(canvas.width * plan.scale / 2 ** (index + 1)));
           const h = Math.max(1, Math.round(canvas.height * plan.scale / 2 ** (index + 1)));
@@ -1174,7 +1194,7 @@ export function startEngine(canvas, initialSettings, env) {
           allocate(pair[1], w, h, false);
         });
         gl.bindFramebuffer(gl.FRAMEBUFFER, source.framebuffer);
-        if (reuseScene) drawTerrain(view.ratio, canvas.width, canvas.height, 1);
+        if (reuseScene) drawTerrain(view.ratio, canvas.width, canvas.height, meshStride);
         else drawTerrain(view.ratio * plan.scale, width, targetHeight, 2);
         let from = source;
         activeLevels.forEach(([front, back]) => {
@@ -1202,7 +1222,7 @@ export function startEngine(canvas, initialSettings, env) {
       }
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      if (!reuseScene) drawTerrain(view.ratio, canvas.width, canvas.height, 1);
+      if (!reuseScene) drawTerrain(view.ratio, canvas.width, canvas.height, meshStride);
 
       if (bloom) {
         gl.viewport(0, 0, canvas.width, canvas.height);
@@ -1284,7 +1304,7 @@ export function startEngine(canvas, initialSettings, env) {
       sizedPixels = s.maxPixels;
       view.width = Math.max(1, container.clientWidth);
       view.height = Math.max(1, container.clientHeight);
-      const raster = rasterSize(view.width, view.height, s.dpr || env.devicePixelRatio || 1, s.maxPixels);
+      const raster = rasterSize(view.width, view.height, s.dpr || env.devicePixelRatio || 1, s.maxPixels, textureLimit);
       view.ratio = raster.ratio;
       const { width, height } = raster;
       if (canvas.width !== width) canvas.width = width;
@@ -1425,7 +1445,7 @@ export function startEngine(canvas, initialSettings, env) {
 
       if (s.debugPerformance) {
         const report = monitor.record(now, performance.now() - cpuStart);
-        if (report) env.onReport?.({...report, quality: {fps:s.maxFps,dpr:s.dpr,maxCells:s.maxCells,maxPixels:s.maxPixels,effectiveDpr:view.ratio}, adaptiveReport:adaptive?.report??null, gpuMs: gpuTimer.poll(), bloomLevels: bloomCount, width:canvas.width,height:canvas.height});
+        if (report) env.onReport?.({...report, quality: {fps:s.maxFps,dpr:s.dpr,maxCells:s.maxCells,maxPixels:s.maxPixels,effectiveDpr:view.ratio}, adaptiveReport:adaptive?.report??null, gpuMs: gpuTimer.poll(), bloomLevels: bloomCount, width:canvas.width,height:canvas.height, workload:{gridCells,meshStride,fieldBakes,fieldHits,singleTerrain,baked:Boolean(fieldProgram)}});
       }
       const settling =
         Math.abs(s.tilt - state.tilt) > 0.01 ||

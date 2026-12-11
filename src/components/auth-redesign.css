@@ -1,7 +1,7 @@
 .auth-page { min-height: 100vh; display:grid; grid-template-columns: 1fr 1fr; background:#fbf7f1; }
 .auth-story { min-height:100vh; position:relative; overflow:hidden; background:#590d26 url('/auth-route-map.svg') center bottom / cover no-repeat; padding:clamp(36px,7vw,90px); }
 .auth-story:before { display:none; }
-.auth-topography { position:absolute; inset:0; pointer-events:none; opacity:.36; }
+.auth-topography { position:absolute; inset:0; pointer-events:none; opacity:.35; }
 @media (prefers-reduced-motion: reduce) { .auth-topography { display:none; } }
 .auth-brand { position:relative; z-index:1; max-width:360px; }
 .auth-brand img { width:240px; max-width:100%; height:auto; display:block; }

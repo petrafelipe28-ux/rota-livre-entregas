@@ -28,10 +28,12 @@ export function createFrameMonitor(){
 
 // Budget the *actual* raster area, not only the device pixel ratio. Floor
 // dimensions so the pixel cap is respected, including panoramic/mobile panels.
-export function rasterSize(width, height, dpr, maxPixels = Infinity) {
+export function rasterSize(width, height, dpr, maxPixels = Infinity, maxDimension = 16384) {
   width = Math.max(1, width); height = Math.max(1, height);
-  const ratio = Math.min(2, dpr, Math.sqrt(maxPixels / (width * height)));
-  return { ratio, width: Math.max(1, Math.floor(width * ratio)), height: Math.max(1, Math.floor(height * ratio)) };
+  const ratio = Math.min(2, dpr, Math.sqrt(maxPixels / (width * height)), maxDimension / Math.max(width, height));
+  const w = Math.max(1, Math.min(maxDimension, Math.floor(width * ratio), maxPixels));
+  const h = Math.max(1, Math.min(maxDimension, Math.floor(height * ratio), Math.floor(maxPixels / w)));
+  return { ratio, width: w, height: h };
 }
 // Fit the complete footprint, with conservative padding for camera cell offsets.
 // Never save work by clipping the far edge of the landscape.
@@ -44,4 +46,15 @@ export function fitMeshCell(spanX, spanZ, preferred, budget, textureLimit = 4096
     cell *= Math.max(1.12, Math.sqrt(cols * rows / budget), cols / limit, rows / limit);
   }
   return cell;
+}
+
+// The terrain is decorative on the Rotas login. Keep the contour field dense
+// while drawing fewer triangles; cache only when no interactive deformation is active.
+export function terrainSampling(adaptive, baked, settings, activeEffects) {
+  const cached = adaptive && baked && !settings.mouseInteraction && settings.markers < 0 && !activeEffects;
+  return { cache: cached, stride: cached && settings.maxCells <= 24000 ? 2 : 1 };
+}
+export function fieldCacheKey(layout, scale, detail, morph) {
+  return [layout.k0 + layout.camX, layout.m0 + layout.camZ, layout.columns, layout.rows,
+    layout.cell, scale, detail, Math.floor(morph * 500)].join('|');
 }
