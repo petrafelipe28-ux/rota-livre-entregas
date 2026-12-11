@@ -555,7 +555,7 @@ export default function ImportPanel(props: Parameters<typeof FullImportPanel>[0]
       <div className="actions" role="group" aria-label="Formato de importação">
         <button type="button" className={simple ? 'btn primary' : 'btn secondary'}
           aria-pressed={simple} onClick={() => setSimple(true)}>
-          Central territorial
+          Importação de rotas
         </button>
         <button type="button" className={!simple ? 'btn primary' : 'btn secondary'}
           aria-pressed={!simple} onClick={() => setSimple(false)}>
