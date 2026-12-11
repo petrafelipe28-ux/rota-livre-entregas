@@ -1,7 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "ignoreCommand": "case \"$VERCEL_GIT_COMMIT_REF\" in hml-006|hml-007|hml-008|hml-009|hml-008-009|hml-mapa-offline-guarulhos) case \"$VERCEL_ENV:$VERCEL_URL\" in preview:rota-livre-entregas-xczc-*.vercel.app) exit 1 ;; *) exit 0 ;; esac ;; esac; exit 1",
+  "ignoreCommand": "if [ \"$VERCEL_GIT_COMMIT_REF\" = \"perf/topography-adaptive-rendering\" ]; then exit 0; fi; case \"$VERCEL_GIT_COMMIT_REF\" in hml-006|hml-007|hml-008|hml-009|hml-008-009|hml-mapa-offline-guarulhos) case \"$VERCEL_ENV:$VERCEL_URL\" in preview:rota-livre-entregas-xczc-*.vercel.app) exit 1 ;; *) exit 0 ;; esac ;; esac; exit 1",
   "installCommand": "npm ci",
-  "buildCommand": "npm run build"
+  "buildCommand": "npm run build",
+  "git": {
+    "deploymentEnabled": {
+      "perf/topography-adaptive-rendering": false
+    }
+  }
 }
