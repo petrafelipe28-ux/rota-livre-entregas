@@ -1,4 +1,4 @@
-import { createQualityController, activeDelta, visualDelta } from './quality-controller.mjs';
+import { createQualityController, activeDelta } from './quality-controller.mjs';
 import { bloomPlan, createGpuTimer, createFrameMonitor, rasterSize, fitMeshCell, terrainSampling, fieldCacheKey } from './graphics-quality.mjs';
 const FOV = 0.32;
 const ORBIT = 9;
@@ -880,7 +880,7 @@ export function startEngine(canvas, initialSettings, env) {
     let visible = Boolean(env.visible);
     let quiet = 0;
     let ready = !parallel;
-    let disposed = false, signalledReady = false, warmUntil = Infinity;
+    let disposed = false, signalledReady = false;
     let cachedColorKey, cachedColor;
     let bloomCount = 4;
     const gpuTimer = createGpuTimer(gl, initialSettings.debugPerformance);
@@ -1098,7 +1098,7 @@ export function startEngine(canvas, initialSettings, env) {
         gl.uniformMatrix4fv(u.uViewProj, false, matrix);
         gl.uniform1f(u.uDetail, s.detail);
         gl.uniform1f(u.uLines, s.lineCount);
-        gl.uniform1f(u.uLineWidth, adaptive && s.dpr <= 0.65 ? Math.max(0.56, s.lineWidth * pixel) : s.lineWidth * pixel);
+        gl.uniform1f(u.uLineWidth, adaptive && s.dpr <= 0.65 ? Math.max(0.53, s.lineWidth * pixel) : s.lineWidth * pixel);
         gl.uniform1f(u.uMajor, s.majorLines ? 1 : 0);
         gl.uniform3fv(u.uColor, color);
         gl.uniform1f(u.uBrightness, s.brightness);
@@ -1351,7 +1351,7 @@ export function startEngine(canvas, initialSettings, env) {
       const dt = last ? clamp(elapsed, 0, Math.max(1 / 20, 1.5 / s.maxFps)) : 1 / 60;
       // Preserve the terrain's active-time velocity across frame-rate changes;
       // keep the original bounded integration step for interactive springs.
-      const motionDt = adaptive ? (s.mouseInteraction ? elapsed : visualDelta(last || null, now)) : dt;
+      const motionDt = adaptive ? elapsed : dt;
       last = now;
 
       if (!s.intro || reduce) state.intro = 1;
@@ -1438,21 +1438,12 @@ export function startEngine(canvas, initialSettings, env) {
       gpuTimer.begin();
       let sculpting;
       try { sculpting = updateSculpt(s, dt); render(); } finally { gpuTimer.end(); }
-      // Shader compilation / first texture allocation is not steady-state load.
-      // Reset the sampling window once, after a genuine rendered frame.
-      const firstFrame = !signalledReady;
-      if (firstFrame) {
-        signalledReady = true;
-        warmUntil = performance.now() + 650;
-        adaptive?.reset();
-        monitor.reset();
-        env.onReady?.();
-      }
-      if (adaptive && !contextLost && !firstFrame) {
+      if (!signalledReady) { signalledReady = true; env.onReady?.(); }
+      if (adaptive && !contextLost) {
         adaptive.recordFrame(now, performance.now() - cpuStart);
       }
 
-      if (s.debugPerformance && !firstFrame) {
+      if (s.debugPerformance) {
         const report = monitor.record(now, performance.now() - cpuStart);
         if (report) env.onReport?.({...report, quality: {fps:s.maxFps,dpr:s.dpr,maxCells:s.maxCells,maxPixels:s.maxPixels,effectiveDpr:view.ratio}, adaptiveReport:adaptive?.report??null, gpuMs: gpuTimer.poll(), bloomLevels: bloomCount, width:canvas.width,height:canvas.height, workload:{gridCells,meshStride,fieldBakes,fieldHits,singleTerrain,baked:Boolean(fieldProgram)}});
       }
@@ -1584,7 +1575,7 @@ export function startEngine(canvas, initialSettings, env) {
       setVisible(value) { hostVisible=visible=Boolean(value); if (visible) wake(); else pause(); },
       setReduced(value) { reduce=Boolean(value); wake(); },
       pointerMove:onPointerMove,pointerDown:onPointerDown,pointerUp:onPointerUp,pointerLeave:onPointerLeave,
-      longTask(duration) { if (visible && hostVisible && !contextLost && signalledReady && performance.now() >= warmUntil) { adaptive?.noteLongTask(duration); monitor.noteLongTask(duration); } },
+      longTask(duration) { if (visible && hostVisible && !contextLost) { adaptive?.noteLongTask(duration); monitor.noteLongTask(duration); } },
       dispose
     };
 }
