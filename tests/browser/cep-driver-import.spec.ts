@@ -8,7 +8,6 @@ test('arquivo ROTA.xlsx original é reconhecido na interface', async ({page}) =>
   await page.getByLabel('Alternar perfil demonstrativo').selectOption('demo-manager');
   const menu=page.getByRole('button',{name:'Abrir menu'});if(await menu.isVisible()) await menu.click();
   await page.locator('.sidebar').getByRole('button',{name:'Importar e Exportar'}).evaluate(node=>(node as HTMLButtonElement).click());
-  await page.getByRole('button',{name:'Importar base territorial'}).click();
   await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles(path!);
   await expect(page.getByText('9050 CEPs ou linhas inválidas após consolidar duplicidades')).toBeVisible();
   await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Rotas',exact:true}).click();
@@ -25,19 +24,19 @@ test('gestor confere as abas ROTA e MOTORISTAS sem substituir nomes ou duplicar 
   await page.getByLabel('Alternar perfil demonstrativo').selectOption('demo-manager');
   const menu=page.getByRole('button',{name:'Abrir menu'});if(await menu.isVisible()) await menu.click();
   await page.locator('.sidebar').getByRole('button',{name:'Importar e Exportar'}).evaluate(node=>(node as HTMLButtonElement).click());
-  await page.getByRole('button',{name:'Importar base territorial'}).click();
+  await expect(page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Rotas',exact:true})).toHaveCount(0);
   await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles({name:'ROTA.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await book.xlsx.writeBuffer())});
   await expect(page.getByText('2 CEPs ou linhas inválidas após consolidar duplicidades')).toBeVisible();
-  const subnav=page.getByRole('navigation',{name:'Etapas da importação territorial'});
-  await expect(subnav.getByRole('button',{name:'Conferência da planilha'})).toHaveAttribute('aria-pressed','true');
+  const subnav=page.getByRole('navigation',{name:'Navegação territorial'});
+  await expect(subnav.getByRole('button',{name:'Visão geral'})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByLabel('Selecionar planilha de CEP e motorista')).toBeHidden();
   await subnav.getByRole('button',{name:'Selecionar arquivo'}).click();
   await expect(page.getByLabel('Selecionar planilha de CEP e motorista')).toBeVisible();
-  await subnav.getByRole('button',{name:'Conferência da planilha'}).click();
+  await subnav.getByRole('button',{name:'Visão geral'}).click();
   await expect(page.getByText('3 linhas lidas')).toBeVisible();
   await expect(page.getByText('1 linhas repetidas')).toBeVisible();
-  await page.getByRole('button',{name:'Continuar'}).click();
-  await page.getByRole('button',{name:'Continuar'}).click();
+  await expect(page.locator('.territorial-steps')).toHaveCount(0);
+  await expect(subnav.getByRole('button',{name:'Visão geral'})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByRole('checkbox',{name:/Confirmo a consolidação/})).not.toBeChecked();
   await expect(page.getByRole('button',{name:'Salvar planejamento pendente'})).toHaveCount(0);
   await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Rotas',exact:true}).click();
@@ -67,7 +66,6 @@ test('gestor confere planilha com somente CEP e motorista e exporta sem gravar e
 
   await expect(page.getByRole('button', { name: 'Importação de rotas' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('heading', { name: 'Central de Gestão Territorial' })).toBeVisible();
-  await page.getByRole('button',{name:'Importar base territorial'}).click();
   const input = page.getByLabel('Selecionar planilha de CEP e motorista');
   await input.setInputFiles({
     name: 'planejamento.csv',
@@ -103,7 +101,6 @@ test('CEP perdido pelo Excel impede a exportação da lista', async ({ page }) =
     return rect.right > 0 && rect.left < innerWidth && rect.bottom > 0 && rect.top < innerHeight;
   })) await importNav.click();
   else await importNav.evaluate((node) => (node as HTMLButtonElement).click());
-  await page.getByRole('button',{name:'Importar base territorial'}).click();
   await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles({
     name: 'sem-zeros.csv',
     mimeType: 'text/csv',
