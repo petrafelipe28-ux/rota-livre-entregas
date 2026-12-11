@@ -8,12 +8,15 @@ test('arquivo ROTA.xlsx original é reconhecido na interface', async ({page}) =>
   await page.getByLabel('Alternar perfil demonstrativo').selectOption('demo-manager');
   const menu=page.getByRole('button',{name:'Abrir menu'});if(await menu.isVisible()) await menu.click();
   await page.locator('.sidebar').getByRole('button',{name:'Importar e Exportar'}).evaluate(node=>(node as HTMLButtonElement).click());
+  await page.getByRole('button',{name:'Importar base territorial'}).click();
   await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles(path!);
   await expect(page.getByText('9050 CEPs ou linhas inválidas após consolidar duplicidades')).toBeVisible();
-  await expect(page.getByText('Abas ROTA e MOTORISTAS cruzadas.',{exact:false})).toBeVisible();
+  await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Rotas',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Rotas territoriais'})).toBeVisible();
+  await expect(page.locator('tbody tr')).toHaveCount(14);
 });
 
-test('gestor confere as abas ROTA e MOTORISTAS sem substituir nomes ou duplicar CEPs', async ({page}) => {
+test('gestor confere as abas ROTA e MOTORISTAS sem substituir nomes ou duplicar CEPs', async ({page},testInfo) => {
   const book=new Workbook();
   const routes=book.addWorksheet('ROTA');routes.addRow(['Cep','Nº']);
   routes.addRow([1001000,1]);routes.addRow(['01001-000',1]);routes.addRow(['01001001','RISCO']);
@@ -22,15 +25,20 @@ test('gestor confere as abas ROTA e MOTORISTAS sem substituir nomes ou duplicar 
   await page.getByLabel('Alternar perfil demonstrativo').selectOption('demo-manager');
   const menu=page.getByRole('button',{name:'Abrir menu'});if(await menu.isVisible()) await menu.click();
   await page.locator('.sidebar').getByRole('button',{name:'Importar e Exportar'}).evaluate(node=>(node as HTMLButtonElement).click());
+  await page.getByRole('button',{name:'Importar base territorial'}).click();
   await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles({name:'ROTA.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await book.xlsx.writeBuffer())});
   await expect(page.getByText('2 CEPs ou linhas inválidas após consolidar duplicidades')).toBeVisible();
-  await expect(page.getByRole('cell',{name:'Primeiro motorista'})).toBeVisible();
-  await expect(page.getByRole('cell',{name:'Segundo motorista'})).toBeVisible();
-  await expect(page.getByText('RISCO: sem atribuição automática')).toBeVisible();
   await expect(page.getByText('3 linhas lidas')).toBeVisible();
   await expect(page.getByText('1 linhas repetidas')).toBeVisible();
+  await page.getByRole('button',{name:'Continuar'}).click();
+  await page.getByRole('button',{name:'Continuar'}).click();
   await expect(page.getByRole('checkbox',{name:/Confirmo a consolidação/})).not.toBeChecked();
   await expect(page.getByRole('button',{name:'Salvar planejamento pendente'})).toHaveCount(0);
+  await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Rotas',exact:true}).click();
+  await expect(page.getByRole('cell',{name:/Primeiro motorista.*Segundo motorista/})).toBeVisible();
+  if(process.env.ROTAS_VISUAL_EVIDENCE) await page.screenshot({path:`${process.env.ROTAS_VISUAL_EVIDENCE}/central-rotas-${testInfo.project.name}.png`,fullPage:true});
+  await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Pendências',exact:true}).click();
+  await expect(page.locator('.panel').filter({has:page.getByRole('heading',{name:'Pendências e exceções'})}).getByText('1 CEPs RISCO')).toBeVisible();
 });
 
 test('gestor confere planilha com somente CEP e motorista e exporta sem gravar entregas', async ({ page }) => {
@@ -51,8 +59,9 @@ test('gestor confere planilha com somente CEP e motorista e exporta sem gravar e
   })) await importNav.click();
   else await importNav.evaluate((node) => (node as HTMLButtonElement).click());
 
-  await expect(page.getByRole('button', { name: 'Somente CEP e motorista' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('heading', { name: 'CEP + motorista' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Central territorial' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: 'Central de Gestão Territorial' })).toBeVisible();
+  await page.getByRole('button',{name:'Importar base territorial'}).click();
   const input = page.getByLabel('Selecionar planilha de CEP e motorista');
   await input.setInputFiles({
     name: 'planejamento.csv',
@@ -88,6 +97,7 @@ test('CEP perdido pelo Excel impede a exportação da lista', async ({ page }) =
     return rect.right > 0 && rect.left < innerWidth && rect.bottom > 0 && rect.top < innerHeight;
   })) await importNav.click();
   else await importNav.evaluate((node) => (node as HTMLButtonElement).click());
+  await page.getByRole('button',{name:'Importar base territorial'}).click();
   await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles({
     name: 'sem-zeros.csv',
     mimeType: 'text/csv',

@@ -1,0 +1,160 @@
+begin;
+
+-- Padrões são opt-in; sem cadastro não existe disponibilidade implícita.
+create table private.territorial_driver_defaults (
+  profile_id uuid primary key references public.profiles(id),
+  available boolean not null,
+  max_volumes integer check (max_volumes between 0 and 1000000),
+  max_weight numeric check (max_weight between 0 and 100000000 and max_weight <> 'NaN'::numeric),
+  revision integer not null check (revision > 0),
+  updated_by uuid not null references public.profiles(id),
+  updated_at timestamptz not null default now()
+);
+create table private.territorial_driver_defaults_audit (
+  id bigint generated always as identity primary key,
+  profile_id uuid not null references public.profiles(id),
+  previous jsonb, current jsonb not null,
+  actor uuid not null references public.profiles(id), created_at timestamptz not null default now()
+);
+alter table private.territorial_driver_defaults enable row level security;
+alter table private.territorial_driver_defaults_audit enable row level security;
+revoke all on private.territorial_driver_defaults, private.territorial_driver_defaults_audit from public, anon, authenticated;
+
+create function public.get_territorial_driver_defaults(p_driver uuid)
+returns table(available boolean,max_volumes integer,max_weight numeric,revision integer)
+language plpgsql stable security definer set search_path='' as $$
+begin
+  if auth.uid() is null or not public.is_manager() then raise exception 'Acesso exclusivo do gestor' using errcode='42501'; end if;
+  return query select d.available,d.max_volumes,d.max_weight,d.revision from private.territorial_driver_defaults d where d.profile_id=p_driver;
+end $$;
+
+create function public.set_territorial_driver_defaults(p_driver uuid,p_revision integer,p_available boolean,p_max_volumes integer,p_max_weight numeric)
+returns integer language plpgsql security definer set search_path='' as $$
+declare previous private.territorial_driver_defaults; current_row private.territorial_driver_defaults;
+begin
+  if auth.uid() is null or not public.is_manager() then raise exception 'Acesso exclusivo do gestor' using errcode='42501'; end if;
+  if p_revision is null or p_revision<0 or p_available is null or p_max_volumes<0 or p_max_volumes>1000000 or p_max_weight<0 or p_max_weight>100000000 or p_max_weight='NaN'::numeric then raise exception 'Configuração inválida'; end if;
+  perform pg_advisory_xact_lock(20261118,5);
+  perform 1 from public.profiles where id=p_driver and active and role::text='driver' for share;
+  if not found then raise exception 'Motorista não cadastrado ou inativo'; end if;
+  select * into previous from private.territorial_driver_defaults where profile_id=p_driver for update;
+  if coalesce(previous.revision,0)<>p_revision then raise exception 'Configuração alterada; atualize antes de salvar' using errcode='40001'; end if;
+  insert into private.territorial_driver_defaults(profile_id,available,max_volumes,max_weight,revision,updated_by)
+    values(p_driver,p_available,p_max_volumes,p_max_weight,p_revision+1,auth.uid())
+  on conflict(profile_id) do update set available=excluded.available,max_volumes=excluded.max_volumes,max_weight=excluded.max_weight,
+    revision=excluded.revision,updated_by=excluded.updated_by,updated_at=now() returning * into current_row;
+  insert into private.territorial_driver_defaults_audit(profile_id,previous,current,actor)
+    values(p_driver,case when previous.profile_id is null then null else to_jsonb(previous) end,to_jsonb(current_row),auth.uid());
+  return current_row.revision;
+end $$;
+
+-- Reutiliza inspeção existente; uma exceção diária completa prevalece sobre o padrão.
+alter function public.inspect_territorial_cep(text,date) set schema private;
+alter function private.inspect_territorial_cep(text,date) rename to inspect_territorial_cep_before_defaults;
+revoke all on function private.inspect_territorial_cep_before_defaults(text,date) from public,anon,authenticated;
+create function public.inspect_territorial_cep(p_cep text,p_date date) returns jsonb
+language plpgsql stable security definer set search_path='' as $$
+declare result jsonb; candidates jsonb;
+begin
+  result:=private.inspect_territorial_cep_before_defaults(p_cep,p_date);
+  if result->>'status'<>'ok' then return result; end if;
+  select coalesce(jsonb_agg(case when c.value->>'revision' is null and d.profile_id is not null
+    then c.value||jsonb_build_object('available',d.available,'max_volumes',d.max_volumes,'max_weight',d.max_weight,'settings_source','default')
+    else c.value||jsonb_build_object('settings_source',case when c.value->>'revision' is not null then 'day' else null end) end order by c.ordinality),'[]'::jsonb)
+  into candidates from jsonb_array_elements(result->'candidates') with ordinality c(value,ordinality)
+    left join private.territorial_driver_defaults d on d.profile_id=nullif(c.value->>'profile_id','')::uuid;
+  return jsonb_set(result,'{candidates}',candidates);
+end $$;
+
+create function public.territorial_plan_overview(p_id uuid)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare result jsonb;
+begin
+  if auth.uid() is null or not public.is_manager() then raise exception 'Acesso exclusivo do gestor' using errcode='42501'; end if;
+  if not exists(select 1 from private.cep_driver_plans where id=p_id and actor=auth.uid()) then raise exception 'Planejamento indisponível' using errcode='42501'; end if;
+  select jsonb_build_object('active',exists(select 1 from private.territorial_active_base where singleton and plan_id=p_id),
+    'total',count(*),'risk',count(*) filter(where coalesce((route_metadata->>'risk')::boolean,false)),
+    'conflicts',count(*) filter(where jsonb_array_length(route_metadata->'routes')>1),
+    'routes',coalesce((select jsonb_agg(jsonb_build_object('route',x.route,'count',x.amount) order by length(x.route),x.route) from (
+      select regexp_replace(v.route,'^0+(?=[0-9])','') route,count(*) amount
+      from private.cep_driver_plan_rows rr cross join lateral jsonb_array_elements_text(rr.route_metadata->'routes') v(route)
+      where rr.plan_id=p_id and v.route ~ '^[0-9]+$' group by 1) x),'[]'::jsonb))
+  into result from private.cep_driver_plan_rows where plan_id=p_id and route_metadata is not null;
+  return result;
+end $$;
+
+create function public.search_territorial_ceps(p_id uuid,p_offset integer,p_cep text default '',p_route text default '',p_driver uuid default null,p_status text default '')
+returns table(line_number integer,cep text,driver_id uuid,driver_name text,route_metadata jsonb)
+language plpgsql stable security definer set search_path='' as $$
+begin
+  if auth.uid() is null or not public.is_manager() then raise exception 'Acesso exclusivo do gestor' using errcode='42501'; end if;
+  if p_offset is null or p_offset not between 0 and 50000 or coalesce(p_cep,'') !~ '^[0-9]{0,8}$'
+    or length(coalesce(p_route,''))>20 or coalesce(p_status,'') not in ('','risk','conflict','normal','unlinked') then raise exception 'Filtro inválido'; end if;
+  if not exists(select 1 from private.cep_driver_plans where id=p_id and actor=auth.uid()) then raise exception 'Planejamento indisponível' using errcode='42501'; end if;
+  return query with matched as materialized (
+    select rd.route_number,resolved.profile_id from private.territorial_route_drivers rd
+      cross join lateral public.resolve_territorial_driver_names(array[rd.original_name]) resolved where rd.plan_id=p_id
+  ) select r.line_number,r.cep,r.driver_id,p.name,r.route_metadata
+    from private.cep_driver_plan_rows r left join public.profiles p on p.id=r.driver_id
+    where r.plan_id=p_id and r.route_metadata is not null and r.cep like '%'||coalesce(p_cep,'')||'%'
+      and (coalesce(p_route,'')='' or r.route_metadata->'routes' ? p_route)
+      and (coalesce(p_status,'')='' or case p_status
+        when 'risk' then coalesce((r.route_metadata->>'risk')::boolean,false)
+        when 'conflict' then jsonb_array_length(r.route_metadata->'routes')>1
+        when 'normal' then not coalesce((r.route_metadata->>'risk')::boolean,false) and jsonb_array_length(r.route_metadata->'routes')=1
+        when 'unlinked' then not exists(select 1 from matched rd
+          where r.route_metadata->'routes' ? rd.route_number and rd.profile_id is not null)
+        else false end)
+      and (p_driver is null or exists(select 1 from matched rd
+        where r.route_metadata->'routes' ? rd.route_number and rd.profile_id=p_driver))
+    order by r.line_number offset p_offset limit 50;
+end $$;
+
+create function public.list_territorial_batch_origins(p_batch uuid)
+returns table(item_id uuid,automatic boolean,route_number text,driver_code text,limit_cents text)
+language plpgsql stable security definer set search_path='' as $$
+begin
+  if auth.uid() is null or not public.is_manager() then raise exception 'Acesso exclusivo do gestor' using errcode='42501'; end if;
+  return query select i.id,m.automatic,
+    case when jsonb_array_length(r.route_metadata->'routes')=1 then r.route_metadata->'routes'->>0 else null end,
+    case when c.code_number is null then null else 'MOT-'||lpad(c.code_number::text,greatest(3,length(c.code_number::text)),'0') end,
+    cap.limit_cents::text
+    from public.distribution_items i join private.territorial_batch_items m on m.item_id=i.id
+    left join private.cep_driver_plan_rows r on r.plan_id=m.plan_id and r.cep=i.payload->>'postal_code'
+    left join private.territorial_driver_codes c on c.profile_id=nullif(i.decision->>'driver_id','')::uuid
+    left join private.driver_cargo_limits cap on cap.driver_id=c.profile_id
+    where i.batch_id=p_batch;
+end $$;
+
+-- Uma revisão territorial muda a lista consultada pelo motor e conserva a origem.
+create function public.resolve_territorial_route_conflict(p_id uuid,p_line integer,p_route text,p_old jsonb)
+returns void language plpgsql security definer set search_path='' as $$
+declare current_row private.cep_driver_plan_rows; replacement jsonb;
+begin
+  if auth.uid() is null or not public.is_manager() then raise exception 'Acesso exclusivo do gestor' using errcode='42501'; end if;
+  perform pg_advisory_xact_lock(20261118,5);
+  perform pg_advisory_xact_lock(hashtextextended('cep-driver:'||p_id::text,0));
+  if not exists(select 1 from private.cep_driver_plans p where p.id=p_id and p.actor=auth.uid()
+    and p.total=(select count(*) from private.cep_driver_plan_rows r where r.plan_id=p_id)) then raise exception 'Planejamento indisponível'; end if;
+  select * into current_row from private.cep_driver_plan_rows where plan_id=p_id and line_number=p_line for update;
+  if not found or current_row.route_metadata is distinct from p_old then raise exception 'Registro alterado; atualize antes de salvar' using errcode='40001'; end if;
+  if coalesce((current_row.route_metadata->>'risk')::boolean,false) then raise exception 'CEP RISCO não permite atribuição automática'; end if;
+  if p_route is null or jsonb_typeof(current_row.route_metadata->'routes') is distinct from 'array'
+     or jsonb_array_length(current_row.route_metadata->'routes')<2 or not (current_row.route_metadata->'routes' ? p_route)
+     or p_route !~ '^[0-9]+$' then raise exception 'Rota inválida para este conflito'; end if;
+  replacement:=current_row.route_metadata||jsonb_build_object('originalRoutes',coalesce(current_row.route_metadata->'originalRoutes',current_row.route_metadata->'routes'),
+    'routes',jsonb_build_array(p_route),'selectedRoute',p_route,'reviewRevision',gen_random_uuid());
+  update private.cep_driver_plan_rows set route_metadata=replacement,driver_id=null where plan_id=p_id and line_number=p_line;
+  insert into private.cep_driver_route_changes(plan_id,line_number,actor,old_metadata,new_metadata,old_driver,new_driver)
+    values(p_id,p_line,auth.uid(),current_row.route_metadata,replacement,current_row.driver_id,null);
+end $$;
+
+revoke all on function public.get_territorial_driver_defaults(uuid),public.set_territorial_driver_defaults(uuid,integer,boolean,integer,numeric),public.inspect_territorial_cep(text,date),public.territorial_plan_overview(uuid) from public,anon,authenticated;
+grant execute on function public.get_territorial_driver_defaults(uuid),public.set_territorial_driver_defaults(uuid,integer,boolean,integer,numeric),public.inspect_territorial_cep(text,date),public.territorial_plan_overview(uuid) to authenticated;
+revoke all on function public.search_territorial_ceps(uuid,integer,text,text,uuid,text) from public,anon,authenticated;
+grant execute on function public.search_territorial_ceps(uuid,integer,text,text,uuid,text) to authenticated;
+revoke all on function public.list_territorial_batch_origins(uuid) from public,anon,authenticated;
+grant execute on function public.list_territorial_batch_origins(uuid) to authenticated;
+revoke all on function public.resolve_territorial_route_conflict(uuid,integer,text,jsonb) from public,anon,authenticated;
+grant execute on function public.resolve_territorial_route_conflict(uuid,integer,text,jsonb) to authenticated;
+commit;
