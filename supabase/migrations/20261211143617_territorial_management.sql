@@ -246,4 +246,256 @@ revoke all on function public.list_territorial_batch_origins(uuid) from public,a
 grant execute on function public.list_territorial_batch_origins(uuid) to authenticated;
 revoke all on function public.resolve_territorial_route_conflict(uuid,integer,text,jsonb) from public,anon,authenticated;
 grant execute on function public.resolve_territorial_route_conflict(uuid,integer,text,jsonb) to authenticated;
+-- Verifica o corpo anterior para não sobrescrever uma versão divergente.
+do $guard$
+begin
+  if (select md5(replace(prosrc,chr(13),'')) from pg_proc where oid=to_regprocedure('private.territorial_batch_decisions(uuid)')) is distinct from md5(replace($expected$
+declare
+  batch public.distribution_batches; item public.distribution_items; marker private.territorial_batch_items;
+  inspection jsonb; candidate jsonb; proposed jsonb; chosen jsonb; workday date;
+  driver uuid; requested uuid; code text; key text; state jsonb:='{}'::jsonb; entry jsonb;
+  current_count integer; current_volumes numeric; current_weight numeric; current_null_volumes integer; current_null_weight integer;
+  incoming_volumes numeric; incoming_weight numeric; amount numeric; financial_limit bigint;
+  best_count integer; best_priority integer; priority integer; active_plan uuid;
+  result_decision jsonb; result_manual uuid; is_territorial boolean; is_automatic boolean;
+begin
+  if auth.uid() is null or not public.is_manager() then raise exception 'Acesso exclusivo do gestor' using errcode='42501'; end if;
+  select * into batch from public.distribution_batches where id=p_batch;
+  if batch.id is null then raise exception 'Lote inexistente'; end if;
+  select b.plan_id into active_plan from private.territorial_active_base b where b.singleton;
+  -- Reserve a carga das decisões legadas antes de alocar pedidos territoriais.
+  -- A ordem da planilha não pode permitir ultrapassar a capacidade diária
+  -- quando uma entrega legada aparece depois de uma territorial.
+  for item in
+    select i.* from public.distribution_items i where i.batch_id=p_batch
+    order by exists(
+      select 1 from private.cep_driver_plan_rows r
+      where r.plan_id=active_plan and r.cep=i.payload->>'postal_code'
+    ), i.line, i.id
+  loop
+    select * into marker from private.territorial_batch_items m where m.item_id=item.id;
+    requested:=case when marker.item_id is not null and marker.automatic and marker.driver_id is not distinct from item.manual_driver_id then null else item.manual_driver_id end;
+    result_decision:=private.distribution_decision(item.payload,batch.fallback_date,requested);
+    result_manual:=requested; is_territorial:=false; is_automatic:=false;
+    workday:=coalesce(nullif(item.payload->>'scheduled_date','')::date,batch.fallback_date);
+    incoming_volumes:=nullif(item.payload->>'volumes','')::numeric;
+    incoming_weight:=nullif(item.payload->>'weight','')::numeric;
+    amount:=nullif(item.payload->>'invoice_amount','')::numeric;
+    if incoming_volumes<0 or incoming_volumes>1000000 or incoming_volumes<>trunc(incoming_volumes)
+      or incoming_weight<0 or incoming_weight>100000000 or incoming_weight='NaN'::numeric then
+      raise exception 'Peso ou volumes inválidos';
+    end if;
+    if active_plan is not null and coalesce(item.payload->>'postal_code','') ~ '^[0-9]{8}$' then
+      inspection:=public.inspect_territorial_cep(item.payload->>'postal_code',workday);
+      if inspection->>'status'<>'no_coverage' then
+        is_territorial:=true; is_automatic:=requested is null; chosen:=null; best_count:=null; best_priority:=null;
+        if inspection->>'status'='ok' then
+          for candidate in select value from jsonb_array_elements(inspection->'candidates') loop
+            if candidate->>'profile_id' is null or candidate->>'available' is distinct from 'true' then continue; end if;
+            driver:=(candidate->>'profile_id')::uuid;
+            if requested is not null and driver<>requested then continue; end if;
+            proposed:=private.distribution_decision(item.payload,batch.fallback_date,driver);
+            if proposed->>'reason'<>'manual' then continue; end if;
+            key:=driver::text||':'||workday::text; entry:=state->key;
+            if entry is null then
+              select count(*)::integer,coalesce(sum(d.volumes),0),coalesce(sum(d.weight),0),
+                count(*) filter(where d.volumes is null)::integer,count(*) filter(where d.weight is null)::integer
+              into current_count,current_volumes,current_weight,current_null_volumes,current_null_weight
+              from public.deliveries d join public.routes r on r.id=d.route_id
+              where r.driver_id=driver and r.planned_date=workday;
+              entry:=jsonb_build_object('count',current_count,'volumes',current_volumes,'weight',current_weight,
+                'unknown_volumes',current_null_volumes,'unknown_weight',current_null_weight);
+            end if;
+            if candidate->>'max_volumes' is not null and (incoming_volumes is null or (entry->>'unknown_volumes')::integer>0
+              or (entry->>'volumes')::numeric+incoming_volumes>(candidate->>'max_volumes')::numeric) then continue; end if;
+            if candidate->>'max_weight' is not null and (incoming_weight is null or (entry->>'unknown_weight')::integer>0
+              or (entry->>'weight')::numeric+incoming_weight>(candidate->>'max_weight')::numeric) then continue; end if;
+            select limit_cents into financial_limit from private.driver_cargo_limits where driver_id=driver;
+            -- O limite é por saída. A seleção exata e os valores acumulados por
+            -- saída continuam a cargo de choose_import_departure na aprovação.
+            if financial_limit is not null and (amount is null or amount*100>financial_limit) then continue; end if;
+            priority:=(candidate->>'priority')::integer;
+            if best_count is null or (entry->>'count')::integer<best_count or
+              ((entry->>'count')::integer=best_count and priority<best_priority) then
+              chosen:=jsonb_build_object('driver',driver,'decision',proposed,'key',key,'entry',entry);
+              best_count:=(entry->>'count')::integer;best_priority:=priority;
+            end if;
+          end loop;
+        end if;
+        if chosen is null then
+          result_decision:=jsonb_build_object('reason','cep_driver_review');result_manual:=null;
+        else
+          result_manual:=(chosen->>'driver')::uuid; result_decision:=chosen->'decision';
+        end if;
+      end if;
+    end if;
+    -- Uma decisão legada de proximidade já revisada deve continuar intacta e
+    -- participar da carga, mesmo quando não tem equivalente em decision().
+    if not is_territorial and marker.item_id is null then
+      result_decision:=item.decision;result_manual:=item.manual_driver_id;
+    end if;
+    -- Acumula as decisões legadas reservadas primeiro e as territoriais anteriores.
+    if result_decision->>'driver_id' is not null then
+      driver:=(result_decision->>'driver_id')::uuid; key:=driver::text||':'||workday::text; entry:=state->key;
+      if entry is null then
+        select count(*)::integer,coalesce(sum(d.volumes),0),coalesce(sum(d.weight),0),
+          count(*) filter(where d.volumes is null)::integer,count(*) filter(where d.weight is null)::integer
+        into current_count,current_volumes,current_weight,current_null_volumes,current_null_weight
+        from public.deliveries d join public.routes r on r.id=d.route_id where r.driver_id=driver and r.planned_date=workday;
+        entry:=jsonb_build_object('count',current_count,'volumes',current_volumes,'weight',current_weight,
+          'unknown_volumes',current_null_volumes,'unknown_weight',current_null_weight);
+      end if;
+      entry:=jsonb_build_object('count',(entry->>'count')::integer+1,
+        'volumes',(entry->>'volumes')::numeric+coalesce(incoming_volumes,0),
+        'weight',(entry->>'weight')::numeric+coalesce(incoming_weight,0),
+        'unknown_volumes',(entry->>'unknown_volumes')::integer+case when incoming_volumes is null then 1 else 0 end,
+        'unknown_weight',(entry->>'unknown_weight')::integer+case when incoming_weight is null then 1 else 0 end);
+      state:=jsonb_set(state,array[key],entry,true);
+    end if;
+    item_id:=item.id;decision:=result_decision;manual_driver:=result_manual;
+    territorial:=is_territorial;automatic:=is_automatic;plan_id:=case when is_territorial then active_plan else null end;
+    return next;
+  end loop;
+end $expected$,chr(13),'')) then
+    raise exception 'Motor territorial divergente; revise a migration antes da instalação';
+  end if;
+end $guard$;
+-- Mantém o motivo contratual e acrescenta impedimentos reais, sem alterar a atribuição.
+create or replace function private.territorial_batch_decisions(p_batch uuid)
+returns table(item_id uuid,decision jsonb,manual_driver uuid,territorial boolean,automatic boolean,plan_id uuid)
+language plpgsql security definer set search_path='' as $$
+declare
+  batch public.distribution_batches; item public.distribution_items; marker private.territorial_batch_items;
+  inspection jsonb; candidate jsonb; proposed jsonb; chosen jsonb; workday date;
+  driver uuid; requested uuid; code text; key text; state jsonb:='{}'::jsonb; entry jsonb;
+  current_count integer; current_volumes numeric; current_weight numeric; current_null_volumes integer; current_null_weight integer;
+  incoming_volumes numeric; incoming_weight numeric; amount numeric; financial_limit bigint;
+  best_count integer; best_priority integer; priority integer; active_plan uuid;
+  result_decision jsonb; result_manual uuid; is_territorial boolean; is_automatic boolean;
+  impediments text[]; candidate_blocked boolean;
+begin
+  if auth.uid() is null or not public.is_manager() then raise exception 'Acesso exclusivo do gestor' using errcode='42501'; end if;
+  select * into batch from public.distribution_batches where id=p_batch;
+  if batch.id is null then raise exception 'Lote inexistente'; end if;
+  select b.plan_id into active_plan from private.territorial_active_base b where b.singleton;
+  -- Reserve a carga das decisões legadas antes de alocar pedidos territoriais.
+  -- A ordem da planilha não pode permitir ultrapassar a capacidade diária
+  -- quando uma entrega legada aparece depois de uma territorial.
+  for item in
+    select i.* from public.distribution_items i where i.batch_id=p_batch
+    order by exists(
+      select 1 from private.cep_driver_plan_rows r
+      where r.plan_id=active_plan and r.cep=i.payload->>'postal_code'
+    ), i.line, i.id
+  loop
+    select * into marker from private.territorial_batch_items m where m.item_id=item.id;
+    requested:=case when marker.item_id is not null and marker.automatic and marker.driver_id is not distinct from item.manual_driver_id then null else item.manual_driver_id end;
+    result_decision:=private.distribution_decision(item.payload,batch.fallback_date,requested);
+    result_manual:=requested; is_territorial:=false; is_automatic:=false;
+    workday:=coalesce(nullif(item.payload->>'scheduled_date','')::date,batch.fallback_date);
+    incoming_volumes:=nullif(item.payload->>'volumes','')::numeric;
+    incoming_weight:=nullif(item.payload->>'weight','')::numeric;
+    amount:=nullif(item.payload->>'invoice_amount','')::numeric;
+    if incoming_volumes<0 or incoming_volumes>1000000 or incoming_volumes<>trunc(incoming_volumes)
+      or incoming_weight<0 or incoming_weight>100000000 or incoming_weight='NaN'::numeric then
+      raise exception 'Peso ou volumes inválidos';
+    end if;
+    if active_plan is not null and coalesce(item.payload->>'postal_code','') ~ '^[0-9]{8}$' then
+      inspection:=public.inspect_territorial_cep(item.payload->>'postal_code',workday);
+      if inspection->>'status'<>'no_coverage' then
+        is_territorial:=true; is_automatic:=requested is null; chosen:=null; best_count:=null; best_priority:=null; impediments:=array[]::text[];
+        if inspection->>'status'='ok' then
+          if jsonb_array_length(inspection->'candidates')=0 then impediments:=array_append(impediments,'no_responsible'); end if;
+          for candidate in select value from jsonb_array_elements(inspection->'candidates') loop
+            if candidate->>'profile_id' is null then
+              impediments:=array_append(impediments,case candidate->>'match_status'
+                when 'inactive' then 'inactive_driver' when 'ambiguous' then 'ambiguous_driver' else 'unlinked_driver' end);
+              continue;
+            end if;
+            driver:=(candidate->>'profile_id')::uuid;
+            if requested is not null and driver<>requested then
+              impediments:=array_append(impediments,'manual_driver_not_eligible'); continue;
+            end if;
+            candidate_blocked:=false;
+            if candidate->>'available' is distinct from 'true' then
+              impediments:=array_append(impediments,case when candidate->>'available' is null then 'availability_not_configured' else 'driver_unavailable' end);
+              candidate_blocked:=true;
+            end if;
+            proposed:=private.distribution_decision(item.payload,batch.fallback_date,driver);
+            if proposed->>'reason' is distinct from 'manual' then
+              impediments:=array_append(impediments,coalesce(proposed->>'reason','territorial_review'));candidate_blocked:=true;
+            end if;
+            key:=driver::text||':'||workday::text; entry:=state->key;
+            if entry is null then
+              select count(*)::integer,coalesce(sum(d.volumes),0),coalesce(sum(d.weight),0),
+                count(*) filter(where d.volumes is null)::integer,count(*) filter(where d.weight is null)::integer
+              into current_count,current_volumes,current_weight,current_null_volumes,current_null_weight
+              from public.deliveries d join public.routes r on r.id=d.route_id
+              where r.driver_id=driver and r.planned_date=workday;
+              entry:=jsonb_build_object('count',current_count,'volumes',current_volumes,'weight',current_weight,
+                'unknown_volumes',current_null_volumes,'unknown_weight',current_null_weight);
+            end if;
+            if candidate->>'max_volumes' is not null and (incoming_volumes is null or (entry->>'unknown_volumes')::integer>0
+              or (entry->>'volumes')::numeric+incoming_volumes>(candidate->>'max_volumes')::numeric) then
+              impediments:=array_append(impediments,case when incoming_volumes is null or (entry->>'unknown_volumes')::integer>0 then 'unknown_volumes' else 'volume_capacity' end);candidate_blocked:=true;
+            end if;
+            if candidate->>'max_weight' is not null and (incoming_weight is null or (entry->>'unknown_weight')::integer>0
+              or (entry->>'weight')::numeric+incoming_weight>(candidate->>'max_weight')::numeric) then
+              impediments:=array_append(impediments,case when incoming_weight is null or (entry->>'unknown_weight')::integer>0 then 'unknown_weight' else 'weight_capacity' end);candidate_blocked:=true;
+            end if;
+            select limit_cents into financial_limit from private.driver_cargo_limits where driver_id=driver;
+            -- O limite é por saída. A seleção exata e os valores acumulados por
+            -- saída continuam a cargo de choose_import_departure na aprovação.
+            if financial_limit is not null and (amount is null or amount*100>financial_limit) then
+              impediments:=array_append(impediments,case when amount is null then 'unknown_invoice_amount' else 'financial_order_limit' end);candidate_blocked:=true;
+            end if;
+            if candidate_blocked then continue; end if;
+            priority:=(candidate->>'priority')::integer;
+            if best_count is null or (entry->>'count')::integer<best_count or
+              ((entry->>'count')::integer=best_count and priority<best_priority) then
+              chosen:=jsonb_build_object('driver',driver,'decision',proposed,'key',key,'entry',entry);
+              best_count:=(entry->>'count')::integer;best_priority:=priority;
+            end if;
+          end loop;
+        else
+          impediments:=array_append(impediments,coalesce(inspection->>'status','territorial_review'));
+        end if;
+        if chosen is null then
+          if cardinality(impediments)=0 then impediments:=array['territorial_review']; end if;
+          result_decision:=jsonb_build_object('reason','cep_driver_review','impediments',to_jsonb(array(select distinct v from unnest(impediments) as v order by v)));result_manual:=null;
+        else
+          result_manual:=(chosen->>'driver')::uuid; result_decision:=chosen->'decision';
+        end if;
+      end if;
+    end if;
+    -- Uma decisão legada de proximidade já revisada deve continuar intacta e
+    -- participar da carga, mesmo quando não tem equivalente em decision().
+    if not is_territorial and marker.item_id is null then
+      result_decision:=item.decision;result_manual:=item.manual_driver_id;
+    end if;
+    -- Acumula as decisões legadas reservadas primeiro e as territoriais anteriores.
+    if result_decision->>'driver_id' is not null then
+      driver:=(result_decision->>'driver_id')::uuid; key:=driver::text||':'||workday::text; entry:=state->key;
+      if entry is null then
+        select count(*)::integer,coalesce(sum(d.volumes),0),coalesce(sum(d.weight),0),
+          count(*) filter(where d.volumes is null)::integer,count(*) filter(where d.weight is null)::integer
+        into current_count,current_volumes,current_weight,current_null_volumes,current_null_weight
+        from public.deliveries d join public.routes r on r.id=d.route_id where r.driver_id=driver and r.planned_date=workday;
+        entry:=jsonb_build_object('count',current_count,'volumes',current_volumes,'weight',current_weight,
+          'unknown_volumes',current_null_volumes,'unknown_weight',current_null_weight);
+      end if;
+      entry:=jsonb_build_object('count',(entry->>'count')::integer+1,
+        'volumes',(entry->>'volumes')::numeric+coalesce(incoming_volumes,0),
+        'weight',(entry->>'weight')::numeric+coalesce(incoming_weight,0),
+        'unknown_volumes',(entry->>'unknown_volumes')::integer+case when incoming_volumes is null then 1 else 0 end,
+        'unknown_weight',(entry->>'unknown_weight')::integer+case when incoming_weight is null then 1 else 0 end);
+      state:=jsonb_set(state,array[key],entry,true);
+    end if;
+    item_id:=item.id;decision:=result_decision;manual_driver:=result_manual;
+    territorial:=is_territorial;automatic:=is_automatic;plan_id:=case when is_territorial then active_plan else null end;
+    return next;
+  end loop;
+end $$;
+
+revoke all on function private.territorial_batch_decisions(uuid) from public,anon,authenticated;
 commit;
