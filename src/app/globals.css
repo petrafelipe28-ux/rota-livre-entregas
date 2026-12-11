@@ -4361,7 +4361,6 @@ border-top: none;
 .territorial-import-subtabs button:disabled { cursor:wait; opacity:.65; }
 .territorial-import-review { min-width:0; }
 
-.loading-full { flex-direction:column; gap:12px; }
 .territorial-workspace { padding:20px; background:#fffdf9; border:1px solid #e4dacd; border-radius:14px; }
 .territorial-workspace-heading h3 { margin:0 0 4px; color:#592336; }
 .territorial-workspace-heading p { margin:0; }
@@ -4370,7 +4369,37 @@ border-top: none;
 .territorial-loading { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:16px; color:#684653; }
 @media(max-width:640px) { .territorial-workspace { padding:12px; } .territorial-workspace .panel { padding:12px; } }
 
-/* O caminhão substitui o indicador circular no botão existente de atualização. */
-.icon-btn.refresh-btn { width:56px; min-width:56px; }
 .territorial-saved-entry { display:flex; justify-content:flex-end; margin:12px 0; }
 .territorial-workspace-heading + .panel { margin-top:16px; }
+
+/* Resumo territorial: indicadores, ação recomendada e conferência. */
+.territorial-overview-header,.territorial-review-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px;}
+.territorial-overview-header h3,.territorial-review-heading h3 {font-size:18px;margin:0 0 5px;color:#592336;}
+.territorial-overview-header p {margin:0;color:#746762;font-size:13px;}
+.territorial-state {display:inline-flex;align-items:center;border:1px solid #e3d3c3;background:#f7efe3;color:#795528;border-radius:20px;padding:6px 12px;font-size:12px;font-weight:600;}
+.territorial-state[data-active="true"] {background:#edf4ed;border-color:#cadfcd;color:#365f40;}
+.territorial-kpis {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px;}
+.territorial-kpis>div {display:flex;flex-direction:column;gap:6px;min-width:0;padding:16px;border:1px solid #e7ddd2;border-radius:10px;background:#fffdf9;}
+.territorial-kpis>div>span {font-size:12px;font-weight:600;color:#705e58;}
+.territorial-kpis strong {font-size:28px;line-height:1.1;color:#592336;letter-spacing:-.025em;font-variant-numeric:tabular-nums;}
+.territorial-kpis small {font-size:11px;color:#746762;line-height:1.45;}
+.territorial-next {display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px;border:1px solid #e5d5be;border-radius:10px;background:#fbf5e9;margin-bottom:16px;}
+.territorial-next h4,.territorial-save-box h4 {font-size:14px;margin:0 0 6px;color:#592336;}
+.territorial-next p,.territorial-save-box p {margin:0;line-height:1.6;font-size:13px;color:#655750;}
+.territorial-next button {flex-shrink:0;}
+.territorial-overview-detail {display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;font-size:12px;color:#6c5e56;padding:0 0 14px;border-bottom:1px solid #e7ddd2;}
+.territorial-overview-note {margin:14px 0;font-size:13px;line-height:1.6;color:#655750;}
+.territorial-review-heading>span {font-size:12px;color:#746762;}
+.territorial-facts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0;}
+.territorial-facts>div {display:flex;flex-direction:column;gap:4px;border:1px solid #e7ddd2;border-radius:9px;padding:12px;}
+.territorial-facts strong {font-size:21px;color:#592336;}
+.territorial-facts span {font-size:12px;font-weight:600;}
+.territorial-facts small {font-size:11px;color:#746762;line-height:1.4;}
+.territorial-name-details {padding:12px 14px;margin:12px 0;border:1px solid #e5d5be;border-radius:8px;background:#fbf5e9;}
+.territorial-name-details summary {font-weight:600;cursor:pointer;color:#795528;}
+.territorial-name-details p {font-size:12px;line-height:1.6;margin:8px 0 0;}
+.territorial-save-box {display:grid;gap:12px;margin-top:16px;padding:16px;border:1px solid #e7ddd2;border-radius:10px;background:#faf8f4;justify-items:start;}
+.territorial-confirm {display:flex;gap:9px;align-items:flex-start;font-size:13px;line-height:1.5;}
+.territorial-confirm input {flex-shrink:0;width:16px;height:16px;margin-top:2px;}
+@media(max-width:1000px) { .territorial-kpis {grid-template-columns:repeat(2,minmax(0,1fr));} }
+@media(max-width:640px) { .territorial-kpis {gap:8px;} .territorial-kpis>div {padding:12px;} .territorial-kpis strong {font-size:23px;} .territorial-next {align-items:stretch;flex-direction:column;} .territorial-facts {grid-template-columns:1fr;} .territorial-save-box {padding:12px;} }
