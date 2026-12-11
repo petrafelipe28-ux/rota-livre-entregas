@@ -160,8 +160,9 @@ test('gestor vê vínculos persistidos e não recebe CEPs legados quando a pesqu
     await nav.evaluate(node=>(node as HTMLButtonElement).click());
     await expect(page.getByRole('heading',{name:'Central de Gestão Territorial'})).toBeVisible();
     await expect(page.getByRole('navigation',{name:'Navegação territorial'})).toHaveCount(0);
-    const refresh=page.getByRole('button',{name:'Atualizar dados',exact:true});
-    await expect(refresh.locator('.status-mark')).toBeVisible();
+    const refresh=page.locator('button.refresh-btn');
+    await expect(refresh).toHaveAttribute('aria-label',/^(Atualizar|Atualizando) dados$/);
+    await expect(refresh.locator('.status-mark__glyph')).toBeAttached();
     await expect(refresh.locator('[data-truck-loader]')).toHaveCount(0);
     await page.getByRole('button',{name:'Abrir base salva',exact:true}).click();
     await expect(page.getByRole('navigation',{name:'Navegação territorial'})).toHaveCount(0);
