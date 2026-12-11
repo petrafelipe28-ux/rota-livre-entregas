@@ -12,7 +12,7 @@ import {
 import { createContext, useContext, useEffect, useId, useRef } from 'react';
 import Image from 'next/image';
 import { statusLabel, type Status } from '@/lib/types';
-import TruckLoader from './truck-loader';
+import StatusMark from './status-mark';
 
 export function Logo({ light = false, full = false }: { light?: boolean; full?: boolean }) {
   return (
@@ -126,10 +126,10 @@ export function Modal({
     </dialog>
   );
 }
-export function Busy({ full = false, label = 'Aguarde…' }: { full?: boolean; label?: string } = {}) {
+export function Busy() {
   return (
-    <span className={full ? 'loading loading-full' : 'loading'} role="status">
-      <TruckLoader width={full ? 200 : 48} decorative /> {label}
+    <span className="loading">
+      <StatusMark status="loading" size={18} decorative /> Aguarde…
     </span>
   );
 }
