@@ -44,7 +44,7 @@ import DriverDepartureSummary from './first-departure-summary';
 import DeliveryDepartures from './delivery-departures';
 import DriverOperation, { DriverCards } from './driver-operation';
 import { Logo, Modal, ModalClose, Field, Empty, Busy, DeliveryStatus } from './ui';
-import TruckLoader from './truck-loader';
+import StatusMark from './react-bits-status-mark/StatusMark';
 const DeliveryMap = dynamic(() => import('./delivery-map'), { ssr: false });
 type Page =
   'overview' | 'routes' | 'departures' | 'import' | 'drivers' | 'vehicles' | 'settings';
@@ -432,7 +432,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     return (
       <div className="full-loading">
         <Logo />
-        <Busy full />
+        <Busy />
       </div>
     );
   if (!authUser) return <Auth demo={demo} />;
@@ -444,7 +444,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     return (
       <div className="full-loading">
         <Logo />
-        <Busy full />
+        <Busy />
       </div>
     );
   if (!profile || loadError)
@@ -772,7 +772,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   if (discardAllowed()) void refreshData();
                 }}
               >
-                <TruckLoader width={40} decorative running={updatingData} />
+                <span aria-hidden="true"><StatusMark status={updatingData ? 'running' : 'pending'} size={18} /></span>
               </button>
               {manager && page === 'routes' && (
                 <button className="btn secondary" onClick={() => changePage('departures')}>Saída dos motoristas</button>
@@ -864,7 +864,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
                   <details className="overview-popover overview-actions"><summary aria-label="Busca e ações da visão geral"><Search size={17}/></summary>
                     <div className="overview-options">
                       <label>Buscar entregas<input type="search" value={search} placeholder="Rota, cliente, pedido ou NF" onChange={e => setSearch(e.target.value)}/></label>
-                      <button className="btn secondary" onClick={() => void refreshData()} disabled={busy || updatingData} aria-busy={updatingData}><TruckLoader width={36} decorative running={updatingData} /> {updatingData ? 'Atualizando dados…' : 'Atualizar dados'}</button>
+                      <button className="btn secondary" onClick={() => void refreshData()} disabled={busy || updatingData} aria-busy={updatingData}><span aria-hidden="true"><StatusMark status={updatingData ? 'running' : 'pending'} size={15} /></span> {updatingData ? 'Atualizando dados…' : 'Atualizar dados'}</button>
                       <button className="btn primary" onClick={() => openModal('route')}><Plus size={15}/> Nova rota</button>
                     </div>
                   </details>
