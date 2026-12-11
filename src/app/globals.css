@@ -4403,3 +4403,20 @@ border-top: none;
 .territorial-confirm input {flex-shrink:0;width:16px;height:16px;margin-top:2px;}
 @media(max-width:1000px) { .territorial-kpis {grid-template-columns:repeat(2,minmax(0,1fr));} }
 @media(max-width:640px) { .territorial-kpis {gap:8px;} .territorial-kpis>div {padding:12px;} .territorial-kpis strong {font-size:23px;} .territorial-next {align-items:stretch;flex-direction:column;} .territorial-facts {grid-template-columns:1fr;} .territorial-save-box {padding:12px;} }
+
+/* Administração de contas */
+.account-admin {padding:20px;}
+.account-admin-header {display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px;}
+.account-admin-header h2 {margin:0 0 5px;color:#592336;font-size:19px;}
+.account-admin-header p {margin:0;}
+.account-admin-header .actions {margin:0;gap:8px;flex-wrap:wrap;}
+.account-admin-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px;}
+.account-admin-stats>div {display:flex;gap:12px;align-items:flex-start;border:1px solid #e7ddd2;background:#fffdf9;border-radius:10px;padding:16px;color:#805e3e;}
+.account-admin-stats span {display:flex;flex-direction:column;font-size:12px;color:#705e58;gap:6px;}
+.account-admin-stats strong {font-size:26px;color:#592336;}
+.account-admin-filters {display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;}
+.account-role-tabs,.account-row-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.account-search {display:flex;align-items:center;gap:8px;min-width:180px;border:1px solid #e7ddd2;border-radius:8px;padding:0 10px;color:#705e58;}
+.account-search input {border:0;min-width:0;width:100%;background:transparent;padding:10px 0;}
+.account-row-actions {min-width:150px;}
+@media(max-width:640px) {.account-admin {padding:12px;} .account-admin-stats {gap:6px;} .account-admin-stats>div {padding:10px;gap:4px;} .account-admin-stats>div>svg {display:none;} .account-admin-stats strong {font-size:22px;} .account-search {width:100%;} .account-admin-header .actions {width:100%;} .account-admin-header .actions button {flex:1;} }
