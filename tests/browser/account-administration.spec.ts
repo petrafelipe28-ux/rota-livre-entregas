@@ -17,7 +17,10 @@ test('gestor consulta e edita contas, cadastra gestor e preserva a senha quando 
   });
   let payload:Record<string,unknown>={};
   await page.route('**/api/accounts*',async route=>{
-    if(route.request().method()==='GET')return route.fulfill({json:{id:driver.id,name:driver.name,email:'motorista@example.test',role:'driver'}});
+    if(route.request().method()==='GET'){
+      const id=new URL(route.request().url()).searchParams.get('id');
+      return route.fulfill({json:id===profile.id?{id:profile.id,name:profile.name,email:user.email,role:'manager'}:{id:driver.id,name:driver.name,email:'motorista@example.test',role:'driver'}});
+    }
     payload=route.request().postDataJSON();
     return route.fulfill({json:{ok:true,id:driver.id,reauthenticate:false}});
   });
@@ -36,10 +39,31 @@ test('gestor consulta e edita contas, cadastra gestor e preserva a senha quando 
   const modal=page.getByRole('dialog',{name:'Editar conta'});
   await expect(modal.getByLabel('E-mail de acesso')).toHaveValue('motorista@example.test');
   await expect(modal.getByLabel('Nova senha (opcional)')).toHaveValue('');
+  await expect(modal.getByText('Senha atual',{exact:true})).toBeVisible();
+  await expect(modal.getByLabel('Nova senha (opcional)')).toHaveAttribute('type','password');
+  await modal.getByLabel('Nova senha (opcional)').fill('NovaSenha1234');
+  await modal.getByLabel('Confirmar senha').fill('Diferente1234');
+  await expect(modal.getByText('As senhas ainda não coincidem',{exact:true})).toBeVisible();
+  await modal.getByRole('button',{name:'Mostrar nova senha',exact:true}).click();
+  await expect(modal.getByLabel('Nova senha (opcional)')).toHaveAttribute('type','text');
+  await expect(modal.getByLabel('Confirmar senha')).toHaveAttribute('type','text');
+  await modal.getByLabel('Confirmar senha').fill('NovaSenha1234');
+  await expect(modal.getByText('As senhas coincidem',{exact:true})).toBeVisible();
+  await modal.getByRole('button',{name:'Ocultar nova senha',exact:true}).click();
+  await expect(modal.getByLabel('Nova senha (opcional)')).toHaveAttribute('type','password');
+  await modal.getByLabel('Nova senha (opcional)').fill('');
+  await modal.getByLabel('Confirmar senha').fill('');
   await modal.getByLabel('Nome completo').fill('Motorista Atualizado');
   await modal.getByRole('button',{name:'Salvar conta'}).click();
   await expect(modal).toHaveCount(0);
   expect(payload).toEqual({id:driver.id,name:'Motorista Atualizado'});
+  await filters.getByRole('button',{name:'Gestores',exact:true}).click();
+  await page.getByRole('row').filter({hasText:'Gestor Teste'}).getByRole('button',{name:'Editar conta'}).click();
+  await expect(modal.getByText('Senha atual',{exact:true})).toHaveCount(0);
+  await expect(modal.getByRole('button',{name:'Mostrar nova senha'})).toHaveCount(0);
+  await expect(modal.getByLabel('Nova senha (opcional)')).toHaveAttribute('type','password');
+  await modal.getByRole('button',{name:'Cancelar',exact:true}).click();
+  await expect(modal).toHaveCount(0);
   await page.getByRole('button',{name:'Cadastrar gestor'}).click();
   const create=page.getByRole('dialog',{name:'Cadastrar gestor'});
   await create.getByLabel('Nome completo').fill('Novo Gestor');
