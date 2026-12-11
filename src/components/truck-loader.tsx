@@ -3,9 +3,9 @@ MIT License, Copyright (c) vinodjangid07 (Vinod Jangid) */
 import type { CSSProperties } from 'react';
 import styles from './truck-loader.module.css';
 
-export default function TruckLoader({ width = 200, decorative = false, label = 'Carregando…' }: { width?: number; decorative?: boolean; label?: string }) {
+export default function TruckLoader({ width = 200, decorative = false, label = 'Carregando…', running = true }: { width?: number; decorative?: boolean; label?: string; running?: boolean }) {
   return (
-    <span className={styles.loader} data-truck-loader="" {...(decorative ? {'aria-hidden':true as const} : {role:'status','aria-label':label})}
+    <span className={styles.loader} data-truck-loader="" data-running={running} {...(decorative ? {'aria-hidden':true as const} : {role:'status','aria-label':label})}
       style={{width,height:width/2,'--truck-scale':width/200} as CSSProperties}>
       <span className={styles.truckWrapper}>
         <span className={styles.truckBody}>
