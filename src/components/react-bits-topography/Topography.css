@@ -10,3 +10,15 @@
   width: 100%;
   height: 100%;
 }
+
+/* Keep the underlying route-map visible during startup or context recovery. */
+.auth-topography .topography-canvas {
+  opacity: 0;
+  transition: opacity 650ms ease-out;
+}
+.auth-topography .topography-container:is([data-topography-status="main"], [data-topography-status="worker"]) > .topography-canvas {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-topography .topography-canvas { transition: none; }
+}
