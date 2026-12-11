@@ -9,9 +9,11 @@ import { displayBrl } from '@/lib/delivery-display';
 import { displayCents } from '@/lib/driver-operation';
 import type { Profile, Route } from '@/lib/types';
 import { Busy, Field, Modal } from './ui';
+import { territorialImpediments, territorialImpedimentLabel } from '@/lib/territorial-impediments';
 
 type Decision = {
   reason: string;
+  impediments?: string[];
   driver_id?: string;
   route_id?: string;
   date?: string;
@@ -36,7 +38,7 @@ const reasons: Record<string, string> = {
   unverified_address: 'Endereço sem correspondência conferida para este CEP, cidade e UF',
   address_conflict: 'Bairro informado diverge do endereço conferido',
   no_coverage: 'CEP ou localidade sem cobertura vigente',
-  cep_driver_review: 'Motorista do planejamento diverge da cobertura vigente; revise a atribuição',
+  cep_driver_review: 'Revisão territorial necessária',
   ambiguous: 'Coberturas sobrepostas',
   inactive_driver: 'Motorista inativo',
   unverified_area: 'Falta comprovar bairro ou coordenadas exigidas pela cobertura',
@@ -342,8 +344,9 @@ export default function DistributionPanel({ people, routes, initialId, pendingOn
                       <td><strong>{item.payload.customer}</strong><small>Pedido {item.payload.order_number || '—'} · NF {item.payload.invoice_number || '—'}</small></td>
                       <td>{item.payload.address}<small>{item.payload.district ? `${item.payload.district} · ` : ''}{item.payload.city}/{item.payload.state} · CEP {item.payload.postal_code || '—'}</small></td>
                       <td>{displayBrl(item.payload.invoice_amount)}<small>Pedido {displayBrl(item.payload.order_amount)}</small></td>
-                      <td>{originByItem.has(item.id) ? (isAutomatic(item) ? 'Sugestão territorial automática' : 'Escolha territorial manual') : reasons[item.decision.reason] ?? item.decision.reason}
-                        {originByItem.get(item.id)?.route_number && <small>Rota RT-{originByItem.get(item.id)!.route_number!.padStart(3,'0')}</small>}
+                      <td>{item.decision.driver_id && originByItem.has(item.id) ? (isAutomatic(item) ? 'Sugestão territorial automática' : 'Escolha territorial manual') : reasons[item.decision.reason] ?? item.decision.reason}
+                        {!item.decision.driver_id && item.decision.impediments?.length ? <small>{territorialImpediments(item.decision).map(territorialImpedimentLabel).join(' · ')}</small> : null}
+                         {originByItem.get(item.id)?.route_number && <small>Rota RT-{originByItem.get(item.id)!.route_number!.padStart(3,'0')}</small>}
                         {item.decision.rule && <small>{item.decision.rule.name} · {item.decision.rule.first_cep} a {item.decision.rule.last_cep}</small>}
                         {item.decision.rules?.map((rule) => <small key={rule.id}>{rule.name} · {rule.first_cep} a {rule.last_cep}</small>)}
                         {item.decision.proximity?.outcome === 'tie' && <small>Mesmo desvio em metros para dois ou mais motoristas</small>}
