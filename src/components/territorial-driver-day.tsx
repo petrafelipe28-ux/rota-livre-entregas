@@ -15,6 +15,7 @@ export default function TerritorialDriverDay({drivers}:{drivers:Profile[]}) {
   const [available,setAvailable]=useState(false);
   const [volumes,setVolumes]=useState('');
   const [weight,setWeight]=useState('');
+  const [confirmUnlimited,setConfirmUnlimited]=useState(false);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   const [error,setError]=useState('');
@@ -31,13 +32,14 @@ export default function TerritorialDriverDay({drivers}:{drivers:Profile[]}) {
       setRevision(row?.revision ?? 0);setAvailable(row?.available ?? false);
       setVolumes(row?.max_volumes == null ? '' : String(row.max_volumes));
       setWeight(row?.max_weight == null ? '' : String(row.max_weight));
-      setLoaded(key);
+      setConfirmUnlimited(false);setLoaded(key);
     } catch(reason) {setError(reason instanceof Error ? reason.message : 'Não foi possível consultar a disponibilidade.');}
     finally {setBusy(false);}
   }
   async function save(event:React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if(loaded!==key || busy) return;
+    if(available && (volumes==='' || weight==='') && !confirmUnlimited) {setError('Confirme explicitamente os limites sem restrição ou preencha os valores.');return;}
     setBusy(true);setError('');setMessage('');
     try {
       const values={p_driver:driver,p_revision:revision,p_available:available,
@@ -60,9 +62,11 @@ export default function TerritorialDriverDay({drivers}:{drivers:Profile[]}) {
     {loaded===key && driver && (mode==='default' || date) && <form onSubmit={event=>void save(event)}>
       {revision===0 && <p>Nenhuma configuração cadastrada. Salve somente após confirmar as condições.</p>}
       <label><input type="checkbox" checked={available} disabled={busy} onChange={event=>setAvailable(event.target.checked)} /> {mode==='day' ? 'Disponível nesta data' : 'Disponível por padrão'}</label>
-      <label className="field"><span>Limite de volumes</span><input type="number" min="0" max="1000000" step="1" value={volumes} disabled={busy} onChange={event=>setVolumes(event.target.value)} /></label>
-      <label className="field"><span>Limite de peso (kg)</span><input type="number" min="0" max="100000000" step="any" value={weight} disabled={busy} onChange={event=>setWeight(event.target.value)} /></label>
-      <button className="btn primary" type="submit" disabled={busy}>Salvar disponibilidade</button>
+      <label className="field"><span>Limite de volumes</span><input type="number" min="0" max="1000000" step="1" value={volumes} disabled={busy} onChange={event=>{setVolumes(event.target.value);setConfirmUnlimited(false);}} /></label>
+      <label className="field"><span>Limite de peso (kg)</span><input type="number" min="0" max="100000000" step="any" value={weight} disabled={busy} onChange={event=>{setWeight(event.target.value);setConfirmUnlimited(false);}} /></label>
+      <p>Campos vazios significam ausência de limite nesta medida; zero significa capacidade zero. A restrição financeira por saída permanece independente.</p>
+      {available && (volumes==='' || weight==='') && <label><input type="checkbox" checked={confirmUnlimited} disabled={busy} onChange={event=>setConfirmUnlimited(event.target.checked)} /> Confirmo que os campos vazios não terão limite de capacidade.</label>}
+      <button className="btn primary" type="submit" disabled={busy || (available && (volumes==='' || weight==='') && !confirmUnlimited)}>Salvar disponibilidade</button>
     </form>}
     {message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}
   </div>;
