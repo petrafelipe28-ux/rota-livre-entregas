@@ -27,12 +27,6 @@ export function activeDelta(previous, now) {
   return Number.isFinite(previous) && Number.isFinite(now) ? Math.max(0, now - previous) / 1000 : 0;
 }
 
-// A decorative camera should not jump forward after a stalled frame.
-// Normal 15–120 FPS motion remains time-based; only exceptional gaps are bounded.
-export function visualDelta(previous, now) {
-  return Math.min(0.12, activeDelta(previous, now));
-}
-
 export function createQualityController({ maxFps = 60, dpr = 1, maxCells = 80000 } = {}) {
   const cap = { fps: bounded(maxFps, 60, 1, 120), dpr: bounded(dpr, 1, 0.05, 2), maxCells: bounded(maxCells, 80000, 1000, 200000) };
   const levels = [];
@@ -41,7 +35,7 @@ export function createQualityController({ maxFps = 60, dpr = 1, maxCells = 80000
     const previous = levels.at(-1);
     if (!previous || Object.keys(q).some(k => q[k] !== previous[k])) levels.push(q);
   }
-  let index = Math.min(levels.length - 1, levels.findLastIndex(q => q.fps <= 60 && q.dpr <= 0.50 && q.maxCells <= 6500 && q.maxPixels <= 100000));
+  let index = Math.min(levels.length - 1, levels.findLastIndex(q => q.fps <= 60 && q.dpr <= 0.55 && q.maxCells <= 8000 && q.maxPixels <= 120000));
   index = Math.max(0, index);
   const goalIndex = levels.findIndex(p => p.fps >= Math.min(60, cap.fps));
   let deadline = null, lastRaf = null, lastFrame = null, start = null, changedAt = -Infinity;
@@ -96,11 +90,11 @@ export function createQualityController({ maxFps = 60, dpr = 1, maxCells = 80000
     const severe = ratio < 0.48 || cpuP95 > 1.5 * budget || p95 > 4 * (1000 / target);
     let transition = 'none';
     // React rapidly to gross overload, but recover slowly to avoid oscillation.
-    if (index > 0 && ((severe && index > goalIndex && now - changedAt >= 1000) || (bad >= 2 && now - changedAt >= 2000))) {
+    if (index > 0 && ((severe && now - changedAt >= 1000) || (bad >= 2 && now - changedAt >= 2000))) {
       // Exhaust the 60 FPS quality levels before reducing the target cadence.
       const floor = index > goalIndex ? goalIndex : 0;
       index = Math.max(floor, index - (severe ? 3 : 1)); transition = 'down';
-    } else if (good >= 6 && canRaise && now - changedAt >= 7000) {
+    } else if (good >= 5 && canRaise && now - changedAt >= 6000) {
       index++; transition = 'up';
     }
     report = Object.freeze({ fps, meanFrameMs: mean(intervals), p95FrameMs: p95, cpuP95Ms: cpuP95, estimatedMissedFrames: missed, longTasks, frames, sampledQuality: q, quality: levels[index], transition });
