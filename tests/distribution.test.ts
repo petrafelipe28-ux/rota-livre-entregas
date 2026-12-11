@@ -99,7 +99,7 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
     const date = '2026-11-18';
     const prepare = async (rows: ReturnType<typeof data>[]) => rpc(manager, 'prepare_distribution', date, JSON.stringify(rows));
     const items = (batch: string) => as(manager, 'select * from public.distribution_items where batch_id=$1 order by line', [batch]);
-    const decision = (item: Record<string, unknown>) => item.decision as { reason: string; driver_id?: string; rule?: { id: string } };
+    const decision = (item: Record<string, unknown>) => item.decision as { reason: string; driver_id?: string; rule?: { id: string }; impediments?:string[] };
 
     for (const cep of ['01001000','02002000','03003000','04004000']) {
       await pg.query(`insert into private.distribution_addresses(cep,state,city,address,district,lat,lng)
@@ -702,6 +702,19 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista B',other,null,2);
       await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista C',third,4,null);
       assert.equal((await inspect(date)).candidates.length,2);
+      // A rota vazia permanece vazia mesmo ao retomar a mesma importação.
+      await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista A',driver,1,null);
+      await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista B',other,2,null);
+      await rpc(manager,'refresh_single_driver_territorial_plan',plan);
+      await rpc(manager,'activate_territorial_base',plan);
+      assert.equal((await inspect(date)).candidates.length,0);
+      assert.equal(Number(await rpc(manager,'append_cep_driver_chunk',plan,0,JSON.stringify([{cep:'09009000',driver_id:null,route_metadata:metadata}]))),1);
+      await rpc(manager,'refresh_single_driver_territorial_plan',plan);
+      assert.equal((await inspect(date)).candidates.length,0);
+      const emptyBatch=await prepare([data('territorial-empty',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10})]);
+      assert.deepEqual(decision((await items(emptyBatch))[0]).impediments,['no_responsible']);
+      await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista A',driver,null,1);
+      await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista B',other,null,2);
       await rpc(manager,'bind_territorial_driver_name','Nome alternativo',third,null);
       await pg.query('update public.profiles set active=false where id=$1',[third]);
       await assert.rejects(rpc(driver,'rebind_inactive_territorial_driver_name','Nome alternativo',driver),/gestor/i);
@@ -758,6 +771,9 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       const limited=await prepareOther(Array.from({length:3},(_,index)=>data(`territorial-cap-${index}`,{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10})));
       const limitedRows=await items(limited);
       assert.deepEqual(limitedRows.map(item=>decision(item).driver_id??null),[other,other,null]);
+      assert.ok(decision(limitedRows[2]).impediments?.includes('volume_capacity'));
+      assert.ok(decision(limitedRows[2]).impediments?.includes('weight_capacity'));
+      assert.ok(decision(limitedRows[2]).impediments?.includes('driver_unavailable'));
       await assert.rejects(rpc(manager,'approve_distribution',limited,1),/pendências/i);
       const stale=await prepareOther([data('territorial-stale',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10})]);
       assert.equal(decision((await items(stale))[0]).driver_id,other);
@@ -869,6 +885,7 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       ]));
       const [riskItem]=await items(risky);
       assert.equal(decision(riskItem).reason,'cep_driver_review');
+      assert.deepEqual(decision(riskItem).impediments,['risk']);
       assert.equal(decision(riskItem).driver_id,undefined);
       await assert.rejects(rpc(manager,'approve_distribution',risky,1),/pendências/i);
       await assert.rejects(rpc(manager,'review_distribution_item',risky,1,riskItem.id,
