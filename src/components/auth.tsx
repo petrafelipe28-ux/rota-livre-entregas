@@ -69,8 +69,8 @@ export default function Auth({ demo = false, reset = false, recovery = false }: 
     <div className="auth-page">
       <section className="auth-story">
         {!reducedMotion && <div className="auth-topography" aria-hidden="true">
-          <Topography color="#d5a15e" lineCount={20} lineWidth={1} speed={0.08} morph={0.05}
-            glow={0.15} depthOfField={0.2} fog={0.4} mouseInteraction={false} intro={false}
+          <Topography color="#e0b16e" lineCount={20} lineWidth={1.1} speed={0.08} morph={0.05}
+            glow={0.18} brightness={1.04} depthOfField={0.2} fog={0.4} mouseInteraction={false} intro={false}
             adaptiveQuality
             preferWorker={process.env.NEXT_PUBLIC_TOPOGRAPHY_WORKER === '1'}
             adaptiveBloom={process.env.NEXT_PUBLIC_TOPOGRAPHY_BLOOM === '1'}

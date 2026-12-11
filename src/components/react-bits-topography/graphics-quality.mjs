@@ -25,3 +25,23 @@ export function createFrameMonitor(){
   return {reset,noteLongTask(ms){if(ms>=50)tasks++;},record(now,ms){if(!Number.isFinite(now)||!Number.isFinite(ms))return null;if(previous!==null&&now<previous)reset();if(start===null)start=now;if(previous!==null&&now>previous)intervals.push(now-previous);previous=now;cpu.push(ms);frames++;if(now-start<2000||intervals.length<2)return null;
     const avg=mean(intervals);const result={fps:1000/avg,meanFrameMs:avg,p95FrameMs:p95(intervals),cpuP95Ms:p95(cpu),frames,longTasks:tasks};start=now;intervals=[];cpu=[];tasks=0;return result;}};
 }
+
+// Budget the *actual* raster area, not only the device pixel ratio. Floor
+// dimensions so the pixel cap is respected, including panoramic/mobile panels.
+export function rasterSize(width, height, dpr, maxPixels = Infinity) {
+  width = Math.max(1, width); height = Math.max(1, height);
+  const ratio = Math.min(2, dpr, Math.sqrt(maxPixels / (width * height)));
+  return { ratio, width: Math.max(1, Math.floor(width * ratio)), height: Math.max(1, Math.floor(height * ratio)) };
+}
+// Fit the complete footprint, with conservative padding for camera cell offsets.
+// Never save work by clipping the far edge of the landscape.
+export function fitMeshCell(spanX, spanZ, preferred, budget, textureLimit = 4096) {
+  const limit = Math.max(16, textureLimit - 8);
+  let cell = Math.max(0.0001, preferred, Math.sqrt(spanX * spanZ / budget), spanX / (limit - 6), spanZ / (limit - 6));
+  for (let i = 0; i < 32; i++) {
+    const cols = Math.ceil(spanX / cell) + 6, rows = Math.ceil(spanZ / cell) + 6;
+    if (cols * rows <= budget && cols <= limit && rows <= limit) return cell;
+    cell *= Math.max(1.12, Math.sqrt(cols * rows / budget), cols / limit, rows / limit);
+  }
+  return cell;
+}

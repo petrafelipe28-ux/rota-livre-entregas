@@ -1,14 +1,17 @@
 // Pure, local adaptive frame scheduler. No DOM, network, or authentication data.
+// Keep a 60 Hz goal while reducing raster and geometry cost first. The lower
+// cadence profiles are explicit contingency modes, not a false 60 FPS claim.
 const profiles = Object.freeze([
-  { fps: 15, dpr: 0.5, maxCells: 20000 },
-  { fps: 24, dpr: 0.5, maxCells: 25000 },
-  { fps: 30, dpr: 0.5, maxCells: 30000 },
-  { fps: 45, dpr: 0.5, maxCells: 35000 },
-  { fps: 60, dpr: 0.5, maxCells: 35000 },
-  { fps: 60, dpr: 0.65, maxCells: 50000 },
-  { fps: 60, dpr: 0.85, maxCells: 65000 },
-  { fps: 60, dpr: 1, maxCells: 80000 },
-  { fps: 120, dpr: 1, maxCells: 80000 },
+  { fps: 15, dpr: 0.30, maxCells: 1200, maxPixels: 24000 },
+  { fps: 24, dpr: 0.35, maxCells: 1800, maxPixels: 32000 },
+  { fps: 30, dpr: 0.40, maxCells: 2500, maxPixels: 48000 },
+  { fps: 45, dpr: 0.42, maxCells: 3500, maxPixels: 64000 },
+  { fps: 60, dpr: 0.45, maxCells: 5000, maxPixels: 80000 },
+  { fps: 60, dpr: 0.55, maxCells: 8000, maxPixels: 120000 },
+  { fps: 60, dpr: 0.65, maxCells: 12000, maxPixels: 220000 },
+  { fps: 60, dpr: 0.85, maxCells: 24000, maxPixels: 440000 },
+  { fps: 60, dpr: 1, maxCells: 80000, maxPixels: 2073600 },
+  { fps: 120, dpr: 1, maxCells: 80000, maxPixels: 2073600 },
 ].map(Object.freeze));
 const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
 function percentile(a, p) {
@@ -27,11 +30,11 @@ export function createQualityController({ maxFps = 60, dpr = 1, maxCells = 80000
   const cap = { fps: bounded(maxFps, 60, 1, 120), dpr: bounded(dpr, 1, 0.05, 2), maxCells: bounded(maxCells, 80000, 1000, 200000) };
   const levels = [];
   for (const p of profiles) {
-    const q = Object.freeze({ fps: Math.min(p.fps, cap.fps), dpr: Math.min(p.dpr, cap.dpr), maxCells: Math.min(p.maxCells, cap.maxCells) });
+    const q = Object.freeze({ fps: Math.min(p.fps, cap.fps), dpr: Math.min(p.dpr, cap.dpr), maxCells: Math.min(p.maxCells, cap.maxCells), maxPixels: p.maxPixels });
     const previous = levels.at(-1);
     if (!previous || Object.keys(q).some(k => q[k] !== previous[k])) levels.push(q);
   }
-  let index = Math.min(levels.length - 1, levels.findLastIndex(q => q.fps <= 60 && q.dpr <= 0.65 && q.maxCells <= 50000));
+  let index = Math.min(levels.length - 1, levels.findLastIndex(q => q.fps <= 60 && q.dpr <= 0.55 && q.maxCells <= 8000 && q.maxPixels <= 120000));
   index = Math.max(0, index);
   let deadline = null, lastRaf = null, lastFrame = null, start = null, changedAt = -Infinity;
   let intervals = [], cpu = [], rafIntervals = [], longTasks = 0, good = 0, bad = 0;
@@ -40,6 +43,7 @@ export function createQualityController({ maxFps = 60, dpr = 1, maxCells = 80000
   function reset() {
     deadline = lastRaf = lastFrame = null;
     clearWindow(null); good = bad = 0; smoothedRatio = null;
+    fastestCadence = Infinity;
   }
   function tick(now) {
     if (!Number.isFinite(now)) return false;
@@ -59,12 +63,14 @@ export function createQualityController({ maxFps = 60, dpr = 1, maxCells = 80000
     if (!Number.isFinite(now) || !Number.isFinite(cpuMs)) return null;
     if (lastFrame !== null && now > lastFrame) intervals.push(now - lastFrame);
     lastFrame = now; frames++; cpu.push(Math.max(0, cpuMs));
-    if (start === null || now - start < 2000 || intervals.length < 2) return null;
+    if (start === null || now - start < 1000 || intervals.length < 2) return null;
     const q = levels[index];
     const cadence = percentile(rafIntervals, 0.2);
-    if (cadence > 0) fastestCadence = Math.min(fastestCadence, cadence);
-    // Observed callback cadence is an estimate, not a measured monitor refresh rate.
-    const target = Math.min(q.fps, 1000 / fastestCadence);
+    // A stalled renderer must never redefine a slow callback as the refresh rate.
+    // Trust cadence only for an independently plausible >=45 Hz observation;
+    // otherwise keep the requested goal (up to 60). 120 requires fast callbacks.
+    if (cadence >= 3 && cadence <= 1000 / 45) fastestCadence = Math.min(fastestCadence, cadence);
+    const target = Math.min(q.fps, Number.isFinite(fastestCadence) ? 1000 / fastestCadence : 60);
     const fps = 1000 / mean(intervals);
     const ratio = fps / Math.max(1, target);
     smoothedRatio = smoothedRatio === null ? ratio : 0.65 * smoothedRatio + 0.35 * ratio;
@@ -72,17 +78,20 @@ export function createQualityController({ maxFps = 60, dpr = 1, maxCells = 80000
     const p95 = percentile(intervals, 0.95);
     const cpuP95 = percentile(cpu, 0.95);
     const missed = Math.max(0, Math.round(intervals.reduce((a, b) => a + b, 0) * target / 1000) - intervals.length);
-    const overloaded = smoothedRatio < 0.84 || p95 > Math.max(2.1 * budget, 2.1 * fastestCadence) || cpuP95 > 0.72 * budget || longTasks >= 2;
+    const overloaded = smoothedRatio < 0.84 || p95 > 2.1 * Math.max(budget, 1000 / target) || cpuP95 > 0.72 * budget || longTasks >= 2;
     const healthy = !overloaded && ratio >= 0.93 && cpuP95 < 0.38 * budget && longTasks === 0;
     bad = overloaded ? bad + 1 : 0;
     good = healthy ? good + 1 : 0;
     // Do not seek 120 FPS on a display whose observed callback cadence cannot sustain it.
     const next = levels[index + 1];
-    const canRaise = next && (next.fps <= q.fps || next.fps <= Math.max(30, 1000 / fastestCadence) * 1.08);
+    const canRaise = next && (next.fps <= 60 || (Number.isFinite(fastestCadence) && next.fps <= 1000 / fastestCadence * 1.08));
+    const severe = ratio < 0.48 || cpuP95 > 1.5 * budget || p95 > 4 * (1000 / target);
     let transition = 'none';
-    if (now - changedAt >= 4000) {
-      if (bad >= 2 && index > 0) { index--; transition = 'down'; }
-      else if (good >= 3 && canRaise) { index++; transition = 'up'; }
+    // React rapidly to gross overload, but recover slowly to avoid oscillation.
+    if (index > 0 && ((severe && now - changedAt >= 1000) || (bad >= 2 && now - changedAt >= 2000))) {
+      index = Math.max(0, index - (severe ? 3 : 1)); transition = 'down';
+    } else if (good >= 5 && canRaise && now - changedAt >= 6000) {
+      index++; transition = 'up';
     }
     report = Object.freeze({ fps, meanFrameMs: mean(intervals), p95FrameMs: p95, cpuP95Ms: cpuP95, estimatedMissedFrames: missed, longTasks, frames, sampledQuality: q, quality: levels[index], transition });
     if (transition !== 'none') { changedAt = now; good = bad = 0; smoothedRatio = null; deadline = null; }

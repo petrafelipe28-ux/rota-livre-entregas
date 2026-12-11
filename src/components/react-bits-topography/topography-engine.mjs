@@ -1,5 +1,5 @@
 import { createQualityController, activeDelta } from './quality-controller.mjs';
-import { bloomPlan, createGpuTimer, createFrameMonitor } from './graphics-quality.mjs';
+import { bloomPlan, createGpuTimer, createFrameMonitor, rasterSize, fitMeshCell } from './graphics-quality.mjs';
 const FOV = 0.32;
 const ORBIT = 9;
 const NEAR = 0.05;
@@ -499,6 +499,8 @@ uniform sampler2D uBloom0;
 uniform sampler2D uBloom1;
 uniform sampler2D uBloom2;
 uniform sampler2D uBloom3;
+uniform sampler2D uScene;
+uniform int uReuseScene;
 uniform vec2 uView;
 uniform float uGlow;
 uniform int uBloomCount;
@@ -518,13 +520,16 @@ void main() {
     halo += texture(uBloom2, uv) * 0.2;
     halo += texture(uBloom3, uv) * 0.1;
   }
+  vec4 glow;
   if (uLightMode > 0.5) {
-    outColor = halo * uGlow * 0.35;
+    glow = halo * uGlow * 0.35;
+    outColor = uReuseScene == 1 ? glow + texture(uScene, uv) * (1.0 - glow.a) : glow;
     return;
   }
   vec3 color = halo.rgb * uGlow * 1.6;
   color = color / (1.0 + color);
-  outColor = vec4(color, max(max(color.r, color.g), color.b));
+  glow = vec4(color, max(max(color.r, color.g), color.b));
+  outColor = uReuseScene == 1 ? texture(uScene, uv) + glow : glow;
 }`;
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -685,7 +690,7 @@ export function startEngine(canvas, initialSettings, env) {
       if (cachedSettings !== settings || cachedQuality !== q) {
         cachedSettings = settings;
         cachedQuality = q;
-        effectiveSettings = { ...settings, dpr: q.dpr, maxFps: q.fps, maxCells: q.maxCells };
+        effectiveSettings = { ...settings, dpr: q.dpr, maxFps: q.fps, maxCells: q.maxCells, maxPixels: q.maxPixels };
       }
       return effectiveSettings;
     }
@@ -703,6 +708,7 @@ export function startEngine(canvas, initialSettings, env) {
 
     const parallel = gl.getExtension('KHR_parallel_shader_compile');
     const floatTargets = !!gl.getExtension('EXT_color_buffer_float');
+    const textureLimit = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
     const terrain = link(gl, terrainVertex(floatTargets), terrainFragment(floatTargets));
     let fieldProgram = floatTargets ? link(gl, FULLSCREEN, FIELD) : null;
     let sculptProgram = floatTargets ? link(gl, FULLSCREEN, SCULPT) : null;
@@ -980,7 +986,8 @@ export function startEngine(canvas, initialSettings, env) {
       const k0 = Math.floor((box.minX + fracX) / cell) - 2;
       const m0 = Math.floor((box.minZ + fracZ) / cell) - 2;
       const columns = clamp(Math.ceil((box.maxX + fracX) / cell) + 2 - k0, 1, 4000);
-      const rows = clamp(Math.ceil((box.maxZ + fracZ) / cell) + 2 - m0, 1, Math.floor((getRenderSettings().maxCells * 1.5) / columns));
+      const fullRows = Math.max(1, Math.ceil((box.maxZ + fracZ) / cell) + 2 - m0);
+      const rows = adaptive ? fullRows : Math.min(fullRows, Math.max(1, Math.floor((getRenderSettings().maxCells * 1.5) / columns)));
       return { cell, camX, camZ, fracX, fracZ, k0, m0, columns, rows };
     };
 
@@ -1010,7 +1017,9 @@ export function startEngine(canvas, initialSettings, env) {
       if (cachedColorKey !== s.color) { cachedColorKey = s.color; cachedColor = toRgb(s.color); }
       const color = cachedColor;
       const height = state.elevation * HEIGHT * state.rise;
-      const layout = grid(box, view.cell);
+      // The coarser lattice still covers the entire camera footprint.
+      const cell = adaptive ? fitMeshCell(box.maxX - box.minX, box.maxZ - box.minZ, view.cell, s.maxCells, Math.min(textureLimit, 4000)) : view.cell;
+      const layout = grid(box, cell);
       const near = nearRange(cam, s);
       const dots = s.markers >= 0 ? grid(box, MARKER_SPACING) : null;
       const touch = state.hit && s.mouseInteraction ? state.presence : 0;
@@ -1036,7 +1045,7 @@ export function startEngine(canvas, initialSettings, env) {
         const f = fieldProgram.uniforms;
         bind(0, sculpt ? sculpt[sculptIndex].texture : blank);
         gl.uniform1i(f.uSculpt, 0);
-        gl.uniform1f(f.uSculptOn, sculpt ? 1 : 0);
+        gl.uniform1f(f.uSculptOn, sculpt && state.sculptLife > 0 ? 1 : 0);
         gl.uniform1f(f.uFrequency, FREQUENCY / state.scale);
         gl.uniform2f(f.uMorph, state.morph * 0.37, state.morph * 0.23);
         gl.uniform4fv(f.uPulses, pulseData);
@@ -1072,7 +1081,7 @@ export function startEngine(canvas, initialSettings, env) {
         gl.uniformMatrix4fv(u.uViewProj, false, matrix);
         gl.uniform1f(u.uDetail, s.detail);
         gl.uniform1f(u.uLines, s.lineCount);
-        gl.uniform1f(u.uLineWidth, s.lineWidth * pixel);
+        gl.uniform1f(u.uLineWidth, adaptive && s.dpr <= 0.65 ? Math.max(0.62, s.lineWidth * pixel) : s.lineWidth * pixel);
         gl.uniform1f(u.uMajor, s.majorLines ? 1 : 0);
         gl.uniform3fv(u.uColor, color);
         gl.uniform1f(u.uBrightness, s.brightness);
@@ -1145,6 +1154,9 @@ export function startEngine(canvas, initialSettings, env) {
       };
 
       const bloom = s.glow > 0.001;
+      // For constrained profiles render the terrain once and derive its halo
+      // from that same image. Full quality preserves the original two passes.
+      const reuseScene = bloom && Boolean(adaptive) && s.maxCells <= 24000;
       if (bloom) {
         const plan = bloomPlan(s, s.adaptiveBloom);
         const width = Math.max(1, Math.round(canvas.width * plan.scale));
@@ -1154,7 +1166,7 @@ export function startEngine(canvas, initialSettings, env) {
         for (const pair of levels.slice(bloomCount)) for (const target of pair) {
           if (target.texture) { gl.deleteTexture(target.texture); target.texture=null; target.width=target.height=0; }
         }
-        allocate(source, width, targetHeight, true);
+        allocate(source, reuseScene ? canvas.width : width, reuseScene ? canvas.height : targetHeight, true);
         activeLevels.forEach((pair, index) => {
           const w = Math.max(1, Math.round(canvas.width * plan.scale / 2 ** (index + 1)));
           const h = Math.max(1, Math.round(canvas.height * plan.scale / 2 ** (index + 1)));
@@ -1162,7 +1174,8 @@ export function startEngine(canvas, initialSettings, env) {
           allocate(pair[1], w, h, false);
         });
         gl.bindFramebuffer(gl.FRAMEBUFFER, source.framebuffer);
-        drawTerrain(view.ratio * plan.scale, width, targetHeight, 2);
+        if (reuseScene) drawTerrain(view.ratio, canvas.width, canvas.height, 1);
+        else drawTerrain(view.ratio * plan.scale, width, targetHeight, 2);
         let from = source;
         activeLevels.forEach(([front, back]) => {
           gl.bindFramebuffer(gl.FRAMEBUFFER, front.framebuffer);
@@ -1189,7 +1202,7 @@ export function startEngine(canvas, initialSettings, env) {
       }
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      drawTerrain(view.ratio, canvas.width, canvas.height, 1);
+      if (!reuseScene) drawTerrain(view.ratio, canvas.width, canvas.height, 1);
 
       if (bloom) {
         gl.viewport(0, 0, canvas.width, canvas.height);
@@ -1200,12 +1213,18 @@ export function startEngine(canvas, initialSettings, env) {
           gl.uniform1i(c[`uBloom${index}`], index);
         });
         gl.uniform1i(c.uBloomCount, bloomCount);
+        bind(BLOOM_LEVELS, reuseScene ? source.texture : blank);
+        gl.uniform1i(c.uScene, BLOOM_LEVELS);
+        gl.uniform1i(c.uReuseScene, reuseScene ? 1 : 0);
         gl.uniform2f(c.uView, canvas.width, canvas.height);
         gl.uniform1f(c.uGlow, s.glow * reveal);
         gl.uniform1f(c.uLightMode, s.lightMode ? 1 : 0);
-        gl.enable(gl.BLEND);
-        if (s.lightMode) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-        else gl.blendFunc(gl.ONE, gl.ONE);
+        if (reuseScene) gl.disable(gl.BLEND);
+        else {
+          gl.enable(gl.BLEND);
+          if (s.lightMode) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          else gl.blendFunc(gl.ONE, gl.ONE);
+        }
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.disable(gl.BLEND);
       }
@@ -1256,16 +1275,18 @@ export function startEngine(canvas, initialSettings, env) {
     };
 
     let sizedDpr = getRenderSettings().dpr;
+    let sizedPixels = getRenderSettings().maxPixels;
 
     const resize = (schedule = true) => {
       if (contextLost) return;
       const s = getRenderSettings();
       sizedDpr = s.dpr;
+      sizedPixels = s.maxPixels;
       view.width = Math.max(1, container.clientWidth);
       view.height = Math.max(1, container.clientHeight);
-      view.ratio = Math.min(s.dpr || env.devicePixelRatio || 1, 2);
-      const width = Math.max(1, Math.round(view.width * view.ratio));
-      const height = Math.max(1, Math.round(view.height * view.ratio));
+      const raster = rasterSize(view.width, view.height, s.dpr || env.devicePixelRatio || 1, s.maxPixels);
+      view.ratio = raster.ratio;
+      const { width, height } = raster;
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       // Rendering is scheduled, never duplicated by resize.
@@ -1305,7 +1326,7 @@ export function startEngine(canvas, initialSettings, env) {
         return;
       }
       const cpuStart = adaptive || s.debugPerformance ? performance.now() : 0;
-      if (s.dpr !== sizedDpr) resize(false);
+      if (s.dpr !== sizedDpr || s.maxPixels !== sizedPixels) resize(false);
       const elapsed = activeDelta(last || null, now);
       const dt = last ? clamp(elapsed, 0, Math.max(1 / 20, 1.5 / s.maxFps)) : 1 / 60;
       // Preserve the terrain's active-time velocity across frame-rate changes;
@@ -1404,7 +1425,7 @@ export function startEngine(canvas, initialSettings, env) {
 
       if (s.debugPerformance) {
         const report = monitor.record(now, performance.now() - cpuStart);
-        if (report) env.onReport?.({...report, quality: {fps:s.maxFps,dpr:s.dpr,maxCells:s.maxCells}, adaptiveReport:adaptive?.report??null, gpuMs: gpuTimer.poll(), bloomLevels: bloomCount, width:canvas.width,height:canvas.height});
+        if (report) env.onReport?.({...report, quality: {fps:s.maxFps,dpr:s.dpr,maxCells:s.maxCells,maxPixels:s.maxPixels,effectiveDpr:view.ratio}, adaptiveReport:adaptive?.report??null, gpuMs: gpuTimer.poll(), bloomLevels: bloomCount, width:canvas.width,height:canvas.height});
       }
       const settling =
         Math.abs(s.tilt - state.tilt) > 0.01 ||
