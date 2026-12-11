@@ -4347,12 +4347,9 @@ border-top: none;
 .territorial-tabs button { border:1px solid #d5c7b5; border-radius:9px; background:#fffaf2; color:#552334; padding:10px 13px; font:inherit; cursor:pointer; }
 .territorial-tabs button.active { background:#592336; color:#fffaf2; border-color:#592336; }
 .territorial-tabs button:focus-visible { outline:3px solid #cba95f; outline-offset:2px; }
-.territorial-steps { display:flex; flex-wrap:wrap; gap:8px; list-style:none; padding:0; margin:12px 0 22px; }
-.territorial-steps li { background:#f5ede1; border-radius:8px; padding:8px 10px; color:#60424c; }
-.territorial-steps [aria-current=step] { color:#fff; background:#592336; }
 .territorial-driver-row { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid #eadfd2; }
 .import-page [hidden] { display:none !important; }
-@media (max-width:640px) { .territorial-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .territorial-tabs button { min-width:0; text-align:left; } .territorial-steps { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:640px) { .territorial-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .territorial-tabs button { min-width:0; text-align:left; } }
 .territorial-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; align-items:end; margin:18px 0; }
 .territorial-filters .field { margin:0; }
 
@@ -4363,3 +4360,12 @@ border-top: none;
 .territorial-import-subtabs button:focus-visible { outline:2px solid #cba95f; outline-offset:2px; }
 .territorial-import-subtabs button:disabled { cursor:wait; opacity:.65; }
 .territorial-import-review { min-width:0; }
+
+.loading-full { flex-direction:column; gap:12px; }
+.territorial-workspace { padding:20px; background:#fffdf9; border:1px solid #e4dacd; border-radius:14px; }
+.territorial-workspace-heading h3 { margin:0 0 4px; color:#592336; }
+.territorial-workspace-heading p { margin:0; }
+.territorial-workspace .panel { padding:20px; margin-bottom:12px; }
+.territorial-workspace .panel:last-child { margin-bottom:0; }
+.territorial-loading { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:16px; color:#684653; }
+@media(max-width:640px) { .territorial-workspace { padding:12px; } .territorial-workspace .panel { padding:12px; } }
