@@ -28,6 +28,12 @@ test('gestor confere as abas ROTA e MOTORISTAS sem substituir nomes ou duplicar 
   await page.getByRole('button',{name:'Importar base territorial'}).click();
   await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles({name:'ROTA.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await book.xlsx.writeBuffer())});
   await expect(page.getByText('2 CEPs ou linhas inválidas após consolidar duplicidades')).toBeVisible();
+  const subnav=page.getByRole('navigation',{name:'Etapas da importação territorial'});
+  await expect(subnav.getByRole('button',{name:'Conferência da planilha'})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByLabel('Selecionar planilha de CEP e motorista')).toBeHidden();
+  await subnav.getByRole('button',{name:'Selecionar arquivo'}).click();
+  await expect(page.getByLabel('Selecionar planilha de CEP e motorista')).toBeVisible();
+  await subnav.getByRole('button',{name:'Conferência da planilha'}).click();
   await expect(page.getByText('3 linhas lidas')).toBeVisible();
   await expect(page.getByText('1 linhas repetidas')).toBeVisible();
   await page.getByRole('button',{name:'Continuar'}).click();
@@ -59,7 +65,7 @@ test('gestor confere planilha com somente CEP e motorista e exporta sem gravar e
   })) await importNav.click();
   else await importNav.evaluate((node) => (node as HTMLButtonElement).click());
 
-  await expect(page.getByRole('button', { name: 'Central territorial' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Importação de rotas' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('heading', { name: 'Central de Gestão Territorial' })).toBeVisible();
   await page.getByRole('button',{name:'Importar base territorial'}).click();
   const input = page.getByLabel('Selecionar planilha de CEP e motorista');
