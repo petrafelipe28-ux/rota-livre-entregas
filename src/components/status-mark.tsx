@@ -1,6 +1,5 @@
 import type { CSSProperties } from 'react';
 import styles from './status-mark.module.css';
-import TruckLoader from './truck-loader';
 
 type Status = 'idle' | 'loading' | 'success' | 'error' | 'warning' | 'progress';
 type Props = {
@@ -17,8 +16,6 @@ export default function StatusMark(props: Props) {
   const accessible = decorative ? { 'aria-hidden': true as const } : status === 'progress'
     ? { role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(progress * 100) }
     : { role: 'img', 'aria-label': label };
-
-  if (status === 'loading') return <TruckLoader width={Math.max(32,size*2)} decorative={decorative} label={label} />;
 
   return (
     <svg {...accessible} className={[styles.mark, className].filter(Boolean).join(' ')}
