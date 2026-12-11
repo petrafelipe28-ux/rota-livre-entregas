@@ -24,7 +24,10 @@ test('gestor confere as abas ROTA e MOTORISTAS sem substituir nomes ou duplicar 
   await page.getByLabel('Alternar perfil demonstrativo').selectOption('demo-manager');
   const menu=page.getByRole('button',{name:'Abrir menu'});if(await menu.isVisible()) await menu.click();
   await page.locator('.sidebar').getByRole('button',{name:'Importar e Exportar'}).evaluate(node=>(node as HTMLButtonElement).click());
-  await expect(page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Rotas',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('navigation',{name:'Navegação territorial'})).toHaveCount(0);
+  await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles({name:'invalido.txt',mimeType:'text/plain',buffer:Buffer.from('arquivo inválido')});
+  await expect(page.getByRole('alert').filter({hasText:'Escolha uma planilha CSV ou Excel'})).toBeVisible();
+  await expect(page.getByRole('navigation',{name:'Navegação territorial'})).toHaveCount(0);
   await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles({name:'ROTA.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await book.xlsx.writeBuffer())});
   await expect(page.getByText('2 CEPs ou linhas inválidas após consolidar duplicidades')).toBeVisible();
   const subnav=page.getByRole('navigation',{name:'Navegação territorial'});
@@ -153,7 +156,12 @@ test('gestor vê vínculos persistidos e não recebe CEPs legados quando a pesqu
     // Navigation is setup; the territorial controls themselves use real clicks.
     await nav.evaluate(node=>(node as HTMLButtonElement).click());
     await expect(page.getByRole('heading',{name:'Central de Gestão Territorial'})).toBeVisible();
-    await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Histórico',exact:true}).click();
+    await expect(page.getByRole('navigation',{name:'Navegação territorial'})).toHaveCount(0);
+    const refresh=page.getByRole('button',{name:'Atualizar dados',exact:true});
+    await expect(refresh.locator('[data-truck-loader]')).toBeVisible();
+    await expect(refresh.locator('.status-mark')).toHaveCount(0);
+    await page.getByRole('button',{name:'Abrir base salva',exact:true}).click();
+    await expect(page.getByRole('navigation',{name:'Navegação territorial'})).toHaveCount(0);
     await page.getByRole('button',{name:'Consultar',exact:true}).click();
     await expect(page.getByText('Base territorial ativa',{exact:true})).toBeVisible();
   };
