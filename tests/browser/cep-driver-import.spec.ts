@@ -9,7 +9,7 @@ test('arquivo ROTA.xlsx original é reconhecido na interface', async ({page}) =>
   const menu=page.getByRole('button',{name:'Abrir menu'});if(await menu.isVisible()) await menu.click();
   await page.locator('.sidebar').getByRole('button',{name:'Importar e Exportar'}).evaluate(node=>(node as HTMLButtonElement).click());
   await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles(path!);
-  await expect(page.getByText('9050 CEPs ou linhas inválidas após consolidar duplicidades')).toBeVisible();
+  await expect(page.getByText('9.050 registros após consolidação')).toBeVisible();
   await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Rotas',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Rotas territoriais'})).toBeVisible();
   await expect(page.locator('tbody tr')).toHaveCount(14);
@@ -29,7 +29,7 @@ test('gestor confere as abas ROTA e MOTORISTAS sem substituir nomes ou duplicar 
   await expect(page.getByRole('alert').filter({hasText:'Escolha uma planilha CSV ou Excel'})).toBeVisible();
   await expect(page.getByRole('navigation',{name:'Navegação territorial'})).toHaveCount(0);
   await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles({name:'ROTA.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await book.xlsx.writeBuffer())});
-  await expect(page.getByText('2 CEPs ou linhas inválidas após consolidar duplicidades')).toBeVisible();
+  await expect(page.getByText('2 registros após consolidação')).toBeVisible();
   const subnav=page.getByRole('navigation',{name:'Navegação territorial'});
   await expect(subnav.getByRole('button',{name:'Visão geral'})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByLabel('Selecionar planilha de CEP e motorista')).toBeHidden();
@@ -39,8 +39,8 @@ test('gestor confere as abas ROTA e MOTORISTAS sem substituir nomes ou duplicar 
   await expect(page.getByRole('heading',{name:'Visão geral da importação'})).toBeVisible();
   await expect(page.getByText('Prévia · não gravada',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Conferir vínculos',exact:true})).toBeVisible();
-  await expect(page.getByText('3 linhas lidas')).toBeVisible();
-  await expect(page.getByText('1 linhas repetidas')).toBeVisible();
+  await expect(page.locator('.territorial-facts > div').filter({hasText:'Linhas lidas'}).getByText('3',{exact:true})).toBeVisible();
+  await expect(page.locator('.territorial-facts > div').filter({hasText:'Linhas repetidas'}).getByText('1',{exact:true})).toBeVisible();
   await expect(page.locator('.territorial-steps')).toHaveCount(0);
   await expect(subnav.getByRole('button',{name:'Visão geral'})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByRole('checkbox',{name:/Confirmo a consolidação/})).not.toBeChecked();
