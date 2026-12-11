@@ -1,4 +1,4 @@
-﻿# Central de Gestão Territorial: evidências de revisão
+# Central de Gestão Territorial: evidências de revisão
 
 As capturas usam a demonstração existente com dados fictícios: [desktop](./rotas-desktop.png) e [celular](./rotas-mobile.png).
 

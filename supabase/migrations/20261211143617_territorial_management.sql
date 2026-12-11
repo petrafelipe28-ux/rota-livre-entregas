@@ -20,6 +20,95 @@ alter table private.territorial_driver_defaults enable row level security;
 alter table private.territorial_driver_defaults_audit enable row level security;
 revoke all on private.territorial_driver_defaults, private.territorial_driver_defaults_audit from public, anon, authenticated;
 
+create table private.territorial_route_driver_exclusions (
+  plan_id uuid not null references private.cep_driver_plans(id), route_number text not null,
+  normalized_name text not null, primary key(plan_id,route_number,normalized_name)
+);
+create table private.territorial_route_driver_audit (
+  id bigint generated always as identity primary key, plan_id uuid not null references private.cep_driver_plans(id),
+  route_number text not null, normalized_name text not null, actor uuid not null references public.profiles(id),
+  previous jsonb, current jsonb, created_at timestamptz not null default now()
+);
+alter table private.territorial_route_driver_exclusions enable row level security;
+alter table private.territorial_route_driver_audit enable row level security;
+revoke all on private.territorial_route_driver_exclusions,private.territorial_route_driver_audit from public,anon,authenticated;
+
+-- Reaplicar os nomes originais da planilha não deve desfazer exclusões do gestor.
+alter function public.refresh_single_driver_territorial_plan(uuid) set schema private;
+alter function private.refresh_single_driver_territorial_plan(uuid) rename to refresh_territorial_before_route_management;
+revoke all on function private.refresh_territorial_before_route_management(uuid) from public,anon,authenticated;
+create function public.refresh_single_driver_territorial_plan(p_id uuid) returns integer
+language plpgsql security definer set search_path='' as $$
+declare changed integer;
+begin
+  changed:=private.refresh_territorial_before_route_management(p_id);
+  delete from private.territorial_route_drivers r using private.territorial_route_driver_exclusions e
+    where e.plan_id=p_id and r.plan_id=e.plan_id and r.route_number=e.route_number and r.normalized_name=e.normalized_name;
+  return changed;
+end $$;
+revoke all on function public.refresh_single_driver_territorial_plan(uuid) from public,anon,authenticated;
+grant execute on function public.refresh_single_driver_territorial_plan(uuid) to authenticated;
+
+create function public.manage_territorial_route_driver(p_id uuid,p_route text,p_name text,p_profile uuid,p_expected integer,p_priority integer)
+returns void language plpgsql security definer set search_path='' as $$
+declare norm text; previous private.territorial_route_drivers; next_row private.territorial_route_drivers; resolved record;
+begin
+  if auth.uid() is null or not public.is_manager() then raise exception 'Acesso exclusivo do gestor' using errcode='42501'; end if;
+  if p_route is null or p_route !~ '^[1-9][0-9]{0,8}$' or p_name is null or length(p_name)>150
+    or private.territorial_name(p_name)='' or (p_priority is not null and p_priority not between 1 and 1000000)
+    or (p_expected is not null and p_expected<1) then raise exception 'Responsável ou prioridade inválida'; end if;
+  perform pg_advisory_xact_lock(20261118,5);
+  perform pg_advisory_xact_lock(hashtextextended('cep-driver:'||p_id::text,0));
+  if not exists(select 1 from private.cep_driver_plans p where p.id=p_id and p.actor=auth.uid()
+    and p.total=(select count(*) from private.cep_driver_plan_rows r where r.plan_id=p_id)) then raise exception 'Planejamento indisponível'; end if;
+  if not exists(select 1 from private.cep_driver_plan_rows r cross join lateral jsonb_array_elements_text(r.route_metadata->'routes') candidate(route)
+    where r.plan_id=p_id and regexp_replace(candidate.route,'^0+(?=[0-9])','')=p_route) then raise exception 'Rota territorial inexistente'; end if;
+  norm:=private.territorial_name(p_name);
+  select * into previous from private.territorial_route_drivers where plan_id=p_id and route_number=p_route and normalized_name=norm for update;
+  if previous.priority is distinct from p_expected then raise exception 'Responsável alterado; atualize antes de salvar' using errcode='40001'; end if;
+  if p_priority is null then
+    if previous.plan_id is null then raise exception 'Responsável inexistente'; end if;
+    insert into private.territorial_route_driver_exclusions values(p_id,p_route,norm) on conflict do nothing;
+    delete from private.territorial_route_drivers where plan_id=p_id and route_number=p_route and normalized_name=norm;
+  else
+    select * into resolved from public.resolve_territorial_driver_names(array[p_name]);
+    if resolved.profile_id is null then raise exception 'Vincule primeiro este nome a um motorista cadastrado e ativo'; end if;
+    if p_profile is null or resolved.profile_id<>p_profile then raise exception 'O nome não corresponde ao motorista escolhido'; end if;
+    perform 1 from public.profiles where id=p_profile and active and role::text='driver' for share;
+    if not found then raise exception 'Motorista não cadastrado ou inativo'; end if;
+    select * into resolved from public.resolve_territorial_driver_names(array[p_name]);
+    if resolved.profile_id is distinct from p_profile then raise exception 'Vínculo alterado; atualize antes de salvar' using errcode='40001'; end if;
+    if exists(select 1 from private.territorial_route_drivers r
+      cross join lateral public.resolve_territorial_driver_names(array[r.original_name]) linked
+      where r.plan_id=p_id and r.route_number=p_route and r.normalized_name<>norm and linked.profile_id=p_profile)
+      then raise exception 'Motorista já vinculado a esta rota'; end if;
+    if exists(select 1 from private.territorial_route_drivers where plan_id=p_id and route_number=p_route and priority=p_priority and normalized_name<>norm) then raise exception 'Prioridade já usada nesta rota'; end if;
+    insert into private.territorial_route_drivers(plan_id,route_number,normalized_name,original_name,priority)
+      values(p_id,p_route,norm,btrim(p_name),p_priority)
+      on conflict(plan_id,route_number,normalized_name) do update set priority=excluded.priority returning * into next_row;
+    delete from private.territorial_route_driver_exclusions where plan_id=p_id and route_number=p_route and normalized_name=norm;
+  end if;
+  insert into private.territorial_route_driver_audit(plan_id,route_number,normalized_name,actor,previous,current)
+    values(p_id,p_route,norm,auth.uid(),case when previous.plan_id is null then null else to_jsonb(previous) end,
+      case when p_priority is null then null else to_jsonb(next_row) end);
+end $$;
+revoke all on function public.manage_territorial_route_driver(uuid,text,text,uuid,integer,integer) from public,anon,authenticated;
+grant execute on function public.manage_territorial_route_driver(uuid,text,text,uuid,integer,integer) to authenticated;
+
+create function public.rebind_inactive_territorial_driver_name(p_name text,p_profile uuid)
+returns void language plpgsql security definer set search_path='' as $$
+declare prior uuid;
+begin
+  if auth.uid() is null or not public.is_manager() then raise exception 'Acesso exclusivo do gestor' using errcode='42501'; end if;
+  perform pg_advisory_xact_lock(20261118,5);
+  select a.profile_id into prior from private.territorial_driver_aliases a join public.profiles p on p.id=a.profile_id
+    where a.normalized_name=private.territorial_name(p_name) and (not p.active or p.role::text<>'driver') for update of a for share of p;
+  if prior is null then raise exception 'Vínculo alterado; atualize antes de salvar' using errcode='40001'; end if;
+  perform public.bind_territorial_driver_name(p_name,p_profile,prior);
+end $$;
+revoke all on function public.rebind_inactive_territorial_driver_name(text,uuid) from public,anon,authenticated;
+grant execute on function public.rebind_inactive_territorial_driver_name(text,uuid) to authenticated;
+
 create function public.get_territorial_driver_defaults(p_driver uuid)
 returns table(available boolean,max_volumes integer,max_weight numeric,revision integer)
 language plpgsql stable security definer set search_path='' as $$
@@ -102,11 +191,11 @@ begin
         when 'risk' then coalesce((r.route_metadata->>'risk')::boolean,false)
         when 'conflict' then jsonb_array_length(r.route_metadata->'routes')>1
         when 'normal' then not coalesce((r.route_metadata->>'risk')::boolean,false) and jsonb_array_length(r.route_metadata->'routes')=1
-        when 'unlinked' then not exists(select 1 from matched rd
-          where r.route_metadata->'routes' ? rd.route_number and rd.profile_id is not null)
+        when 'unlinked' then not exists(select 1 from matched rd cross join lateral jsonb_array_elements_text(r.route_metadata->'routes') candidate(route)
+          where regexp_replace(candidate.route,'^0+(?=[0-9])','')=rd.route_number and rd.profile_id is not null)
         else false end)
-      and (p_driver is null or exists(select 1 from matched rd
-        where r.route_metadata->'routes' ? rd.route_number and rd.profile_id=p_driver))
+      and (p_driver is null or exists(select 1 from matched rd cross join lateral jsonb_array_elements_text(r.route_metadata->'routes') candidate(route)
+        where regexp_replace(candidate.route,'^0+(?=[0-9])','')=rd.route_number and rd.profile_id=p_driver))
     order by r.line_number offset p_offset limit 50;
 end $$;
 
