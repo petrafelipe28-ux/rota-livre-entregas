@@ -40,6 +40,7 @@ import { buildDepartureGroups, departureLabel, departureMapItems, routeOriginLab
 import Auth from './auth';
 import RoutePanel from './route-panel';
 import DeliveryOperations from './delivery-operations';
+import AccountAdministration from './account-administration';
 import DriverDepartureSummary from './first-departure-summary';
 import DeliveryDepartures from './delivery-departures';
 import DriverOperation, { DriverCards } from './driver-operation';
@@ -62,7 +63,7 @@ const navItems: {
   },
   { id: 'routes', label: 'Minhas entregas', icon: RouteIcon },
   { id: 'import', label: 'Importar e Exportar', icon: Upload, manager: true },
-  { id: 'drivers', label: 'Motoristas', icon: Users, manager: true },
+  { id: 'drivers', label: 'Motoristas e Gestores', icon: Users, manager: true },
   { id: 'departures', label: 'Saída dos motoristas', icon: Package, manager: true },
 ];
 function subscribeOnline(update: () => void) {
@@ -484,7 +485,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     routes: manager ? 'Rotas de entrega' : 'Minhas entregas',
     departures: 'Saída dos motoristas',
     import: 'Importar rotas e exportar entregas',
-    drivers: 'Motoristas',
+    drivers: 'Motoristas e Seus Gestores',
     vehicles: 'Veículos',
     settings: 'Minha conta',
   };
@@ -1084,7 +1085,8 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           {page === 'import' && manager && (
             <DeliveryOperations routes={routes} deliveries={deliveries} people={drivers} onRefresh={refresh} />
           )}
-          {page === 'drivers' && manager && (
+          {page === 'drivers' && manager && !demo && <AccountAdministration people={drivers} routes={routes} deliveries={deliveries} actorId={profile.id} busy={busy} onRefresh={refresh} onToggle={toggleDriver} notify={notify}/>}
+          {page === 'drivers' && manager && demo && (
             <div className="panel">
               <div className="panel-heading">
                 <div>
