@@ -1,0 +1,65 @@
+name: Homologação Topography Rotas
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf/topography-adaptive-rendering]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/components/auth.tsx'
+      - 'src/components/react-bits-topography/**'
+      - 'tests/topography-integration/**'
+      - 'playwright.topography.config.ts'
+      - '.github/workflows/topography-integration.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: main
+            worker: '0'
+            bloom: '0'
+          - mode: worker
+            worker: '1'
+            bloom: '0'
+          - mode: worker-bloom
+            worker: '1'
+            bloom: '1'
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SUPABASE_URL: https://example.test
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: test-publishable-key
+      NEXT_PUBLIC_TOPOGRAPHY_DIAGNOSTICS: '1'
+      NEXT_PUBLIC_TOPOGRAPHY_WORKER: ${{ matrix.worker }}
+      NEXT_PUBLIC_TOPOGRAPHY_BLOOM: ${{ matrix.bloom }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:visual
+      - run: npx playwright test --config playwright.topography.config.ts
+      - run: npm audit --audit-level=high
+      - run: git diff --check
+      - name: Preservar evidências da homologação
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: topography-${{ matrix.mode }}-${{ github.run_attempt }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: warn

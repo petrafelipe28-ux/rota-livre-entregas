@@ -1,0 +1,27 @@
+// Keep the original four levels at full quality; on slower profiles preserve
+// total halo energy and reduce texture samples, only when explicitly enabled.
+export function bloomPlan(q, enabled) {
+  if (!enabled) return {count:4,scale:0.5};
+  if (q.dpr<=0.5) return {count:2,scale:0.375};
+  if (q.dpr<=0.65) return {count:3,scale:0.5};
+  return {count:4,scale:0.5};
+}
+// Nonblocking, opt-in diagnostic. Never call finish/readPixels or wait for a query.
+export function createGpuTimer(gl, enabled) {
+  const ext=enabled ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null;
+  let pending=[],active=null,last=null,frame=0;
+  function poll(){if(!ext)return null;if(gl.getParameter(ext.GPU_DISJOINT_EXT)){for(const q of pending)gl.deleteQuery(q);pending=[];last=null;return null;}
+    while(pending.length&&gl.getQueryParameter(pending[0],gl.QUERY_RESULT_AVAILABLE)){const q=pending.shift();last=gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6;gl.deleteQuery(q);}return last;}
+  return {begin(){if(!ext||++frame%30||active||pending.length>=3)return;active=gl.createQuery();if(active)gl.beginQuery(ext.TIME_ELAPSED_EXT,active);},
+    end(){if(!active)return;gl.endQuery(ext.TIME_ELAPSED_EXT);pending.push(active);active=null;},poll,
+    dispose(){if(!ext)return;if(active){if(!gl.isContextLost())gl.endQuery(ext.TIME_ELAPSED_EXT);gl.deleteQuery(active);active=null;}for(const q of pending)gl.deleteQuery(q);pending=[];last=null;}};
+}
+// Counts CPU submissions, not screen-presented frames. Kept off unless diagnostic enabled.
+export function createFrameMonitor(){
+  let previous=null, start=null, intervals=[], cpu=[], frames=0, tasks=0;
+  const p95=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y);return s[Math.ceil(s.length*.95)-1];};
+  const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+  function reset(){previous=start=null;intervals=[];cpu=[];tasks=0;}
+  return {reset,noteLongTask(ms){if(ms>=50)tasks++;},record(now,ms){if(!Number.isFinite(now)||!Number.isFinite(ms))return null;if(previous!==null&&now<previous)reset();if(start===null)start=now;if(previous!==null&&now>previous)intervals.push(now-previous);previous=now;cpu.push(ms);frames++;if(now-start<2000||intervals.length<2)return null;
+    const avg=mean(intervals);const result={fps:1000/avg,meanFrameMs:avg,p95FrameMs:p95(intervals),cpuP95Ms:p95(cpu),frames,longTasks:tasks};start=now;intervals=[];cpu=[];tasks=0;return result;}};
+}

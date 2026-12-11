@@ -30,9 +30,7 @@ function serverReducedMotion() { return true; }
 export default function Auth({ demo = false, reset = false, recovery = false }: { demo?: boolean; reset?: boolean; recovery?: boolean }) {
   const loginPending = useRef(false);
   const [hydrated, setHydrated] = useState(false);
-  // Keep the animated terrain mounted while the login form is in use.
-  // Lower its frame budget rather than stopping the movement.
-  const [formEngaged, setFormEngaged] = useState(false);
+  // The decorative renderer adapts to observed frame cost, not form activity.
   const reducedMotion = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, serverReducedMotion);
   useEffect(() => {
     // Prevent native form submission before React attaches the handler.
@@ -73,7 +71,11 @@ export default function Auth({ demo = false, reset = false, recovery = false }: 
         {!reducedMotion && <div className="auth-topography" aria-hidden="true">
           <Topography color="#d5a15e" lineCount={20} lineWidth={1} speed={0.08} morph={0.05}
             glow={0.15} depthOfField={0.2} fog={0.4} mouseInteraction={false} intro={false}
-            dpr={0.65} maxFps={formEngaged || busy ? 15 : 24} maxCells={50000} />
+            adaptiveQuality
+            preferWorker={process.env.NEXT_PUBLIC_TOPOGRAPHY_WORKER === '1'}
+            adaptiveBloom={process.env.NEXT_PUBLIC_TOPOGRAPHY_BLOOM === '1'}
+            debugPerformance={process.env.NODE_ENV === 'development' || process.env.NEXT_PUBLIC_TOPOGRAPHY_DIAGNOSTICS === '1'}
+            dpr={1} maxFps={60} maxCells={80000} />
         </div>}
         <div className="auth-brand">
           {/* A marca existente é compartilhada com o restante do sistema. */}
@@ -84,8 +86,7 @@ export default function Auth({ demo = false, reset = false, recovery = false }: 
           <span className="auth-product-caption">SOFTWARE LOGÍSTICO</span>
         </div>
       </section>
-      <section className="auth-form" onFocusCapture={() => setFormEngaged(true)}
-        onPointerDownCapture={() => setFormEngaged(true)}>
+      <section className="auth-form">
         <div className="auth-mobile-logo">
           <Logo full />
         </div>
