@@ -8,12 +8,15 @@ test('arquivo ROTA.xlsx original é reconhecido na interface', async ({page}) =>
   await page.getByLabel('Alternar perfil demonstrativo').selectOption('demo-manager');
   const menu=page.getByRole('button',{name:'Abrir menu'});if(await menu.isVisible()) await menu.click();
   await page.locator('.sidebar').getByRole('button',{name:'Importar e Exportar'}).evaluate(node=>(node as HTMLButtonElement).click());
+  await page.getByRole('button',{name:'Importar base territorial'}).click();
   await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles(path!);
   await expect(page.getByText('9050 CEPs ou linhas inválidas após consolidar duplicidades')).toBeVisible();
-  await expect(page.getByText('Abas ROTA e MOTORISTAS cruzadas.',{exact:false})).toBeVisible();
+  await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Rotas',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Rotas territoriais'})).toBeVisible();
+  await expect(page.locator('tbody tr')).toHaveCount(14);
 });
 
-test('gestor confere as abas ROTA e MOTORISTAS sem substituir nomes ou duplicar CEPs', async ({page}) => {
+test('gestor confere as abas ROTA e MOTORISTAS sem substituir nomes ou duplicar CEPs', async ({page},testInfo) => {
   const book=new Workbook();
   const routes=book.addWorksheet('ROTA');routes.addRow(['Cep','Nº']);
   routes.addRow([1001000,1]);routes.addRow(['01001-000',1]);routes.addRow(['01001001','RISCO']);
@@ -22,15 +25,20 @@ test('gestor confere as abas ROTA e MOTORISTAS sem substituir nomes ou duplicar 
   await page.getByLabel('Alternar perfil demonstrativo').selectOption('demo-manager');
   const menu=page.getByRole('button',{name:'Abrir menu'});if(await menu.isVisible()) await menu.click();
   await page.locator('.sidebar').getByRole('button',{name:'Importar e Exportar'}).evaluate(node=>(node as HTMLButtonElement).click());
+  await page.getByRole('button',{name:'Importar base territorial'}).click();
   await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles({name:'ROTA.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await book.xlsx.writeBuffer())});
   await expect(page.getByText('2 CEPs ou linhas inválidas após consolidar duplicidades')).toBeVisible();
-  await expect(page.getByRole('cell',{name:'Primeiro motorista'})).toBeVisible();
-  await expect(page.getByRole('cell',{name:'Segundo motorista'})).toBeVisible();
-  await expect(page.getByText('RISCO: sem atribuição automática')).toBeVisible();
   await expect(page.getByText('3 linhas lidas')).toBeVisible();
   await expect(page.getByText('1 linhas repetidas')).toBeVisible();
+  await page.getByRole('button',{name:'Continuar'}).click();
+  await page.getByRole('button',{name:'Continuar'}).click();
   await expect(page.getByRole('checkbox',{name:/Confirmo a consolidação/})).not.toBeChecked();
   await expect(page.getByRole('button',{name:'Salvar planejamento pendente'})).toHaveCount(0);
+  await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Rotas',exact:true}).click();
+  await expect(page.getByRole('cell',{name:/Primeiro motorista.*Segundo motorista/})).toBeVisible();
+  if(process.env.ROTAS_VISUAL_EVIDENCE) await page.screenshot({path:`${process.env.ROTAS_VISUAL_EVIDENCE}/central-rotas-${testInfo.project.name}.png`,fullPage:true});
+  await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Pendências',exact:true}).click();
+  await expect(page.locator('.panel').filter({has:page.getByRole('heading',{name:'Pendências e exceções'})}).getByText('1 CEPs RISCO')).toBeVisible();
 });
 
 test('gestor confere planilha com somente CEP e motorista e exporta sem gravar entregas', async ({ page }) => {
@@ -51,8 +59,9 @@ test('gestor confere planilha com somente CEP e motorista e exporta sem gravar e
   })) await importNav.click();
   else await importNav.evaluate((node) => (node as HTMLButtonElement).click());
 
-  await expect(page.getByRole('button', { name: 'Somente CEP e motorista' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('heading', { name: 'CEP + motorista' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Central territorial' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: 'Central de Gestão Territorial' })).toBeVisible();
+  await page.getByRole('button',{name:'Importar base territorial'}).click();
   const input = page.getByLabel('Selecionar planilha de CEP e motorista');
   await input.setInputFiles({
     name: 'planejamento.csv',
@@ -88,6 +97,7 @@ test('CEP perdido pelo Excel impede a exportação da lista', async ({ page }) =
     return rect.right > 0 && rect.left < innerWidth && rect.bottom > 0 && rect.top < innerHeight;
   })) await importNav.click();
   else await importNav.evaluate((node) => (node as HTMLButtonElement).click());
+  await page.getByRole('button',{name:'Importar base territorial'}).click();
   await page.getByLabel('Selecionar planilha de CEP e motorista').setInputFiles({
     name: 'sem-zeros.csv',
     mimeType: 'text/csv',
@@ -95,4 +105,69 @@ test('CEP perdido pelo Excel impede a exportação da lista', async ({ page }) =
   });
   await expect(page.getByText('CEP precisa ter 8 dígitos.', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Baixar lista conferida' })).toBeDisabled();
+});
+
+
+test('gestor vê vínculos persistidos e não recebe CEPs legados quando a pesquisa falha', async ({page}) => {
+  const user={id:'8ed70898-39ff-4f7c-98b9-144b84680323',aud:'authenticated',role:'authenticated',email:'pessoa@example.test'};
+  const driver={id:'8ed70898-39ff-4f7c-98b9-144b84680324',name:'Motorista A',role:'driver',active:true};
+  const profile={id:user.id,name:'Gestor de teste',role:'manager',active:true};
+  const plan='8ed70898-39ff-4f7c-98b9-144b84680325';
+  const encode=(value:object)=>Buffer.from(JSON.stringify(value)).toString('base64url');
+  const access_token=encode({alg:'HS256',typ:'JWT'})+'.'+encode({sub:user.id,exp:Math.floor(Date.now()/1000)+3600})+'.c2lnbmF0dXJl';
+  const metadata={routes:['1'],routeDrivers:{'1':['Motorista A']},driverNames:['Motorista A'],lines:[2],risk:false,errors:[]};
+  const row={line_number:1,cep:'01001000',driver_id:null,driver_name:null,route_metadata:metadata};
+  let people=[{route_number:'1',route_code:'RT-001',driver_name:driver.name,priority:1,profile_id:driver.id,driver_code:'MOT-001',status:'matched'}];
+  let legacyReads=0;
+  await page.route('https://example.test/**',async route=>{
+    const request=route.request(),url=new URL(request.url());
+    const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET, POST, OPTIONS, PATCH, DELETE','Access-Control-Allow-Headers':'*','Content-Range':'0-0/1'};
+    if(request.method()==='OPTIONS') return route.fulfill({status:204,headers});
+    const respond=(json:unknown,status=200)=>route.fulfill({status,headers,json});
+    if(url.pathname==='/auth/v1/token') return respond({access_token,refresh_token:'test-refresh',token_type:'bearer',expires_in:3600,user});
+    if(url.pathname==='/auth/v1/user') return respond(user);
+    if(url.pathname==='/rest/v1/profiles') return respond(request.headers().accept?.includes('application/vnd.pgrst.object') ? profile : [profile,driver]);
+    if(url.pathname.endsWith('/list_cep_driver_plans')) return respond([{id:plan,filename:'ROTA.xlsx',total:1,confirmed:1,created_at:'2026-12-11T12:00:00Z'}]);
+    if(url.pathname.endsWith('/territorial_plan_overview')) return respond({active:true,total:1,risk:0,conflicts:0,routes:[{route:'1',count:1}]});
+    if(url.pathname.endsWith('/list_cep_route_options')) return respond([{route:'1'}]);
+    if(url.pathname.endsWith('/list_territorial_route_drivers')) return respond(people);
+    if(url.pathname.endsWith('/resolve_territorial_driver_names')) return respond(people.map(p=>({input_name:p.driver_name,profile_id:p.profile_id,driver_code:p.driver_code,status:p.status})));
+    if(url.pathname.endsWith('/manage_territorial_route_driver')) {people=[];return respond(null);}
+    if(url.pathname.endsWith('/search_territorial_ceps')) {
+      if(request.postDataJSON().p_cep==='99999999') return respond({code:'P0001',message:'Pesquisa territorial indisponível'},400);
+      return respond([row]);
+    }
+    if(url.pathname.endsWith('/read_cep_driver_plan') || url.pathname.endsWith('/read_cep_route_plan')) {legacyReads++;return respond([row]);}
+    return respond([]);
+  });
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill(user.email);
+  await page.getByLabel('Senha',{exact:true}).fill('senha-de-teste-123');
+  await page.getByRole('button',{name:'Entrar',exact:true}).click();
+  const openHistory=async()=>{
+    const nav=page.locator('#main-sidebar').getByRole('button',{name:'Importar e Exportar'});
+    await expect(nav).toBeAttached();
+    // Navigation is setup; the territorial controls themselves use real clicks.
+    await nav.evaluate(node=>(node as HTMLButtonElement).click());
+    await expect(page.getByRole('heading',{name:'Central de Gestão Territorial'})).toBeVisible();
+    await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Histórico',exact:true}).click();
+    await page.getByRole('button',{name:'Consultar',exact:true}).click();
+    await expect(page.getByText('Base territorial ativa',{exact:true})).toBeVisible();
+  };
+  await openHistory();
+  await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Rotas',exact:true}).click();
+  await page.getByRole('button',{name:'Gerenciar responsáveis'}).click();
+  page.once('dialog',dialog=>void dialog.accept());
+  await page.getByRole('button',{name:'Remover',exact:true}).click();
+  await expect(page.getByRole('cell',{name:'Sem responsáveis',exact:true}).first()).toBeVisible();
+  await page.reload();
+  await openHistory();
+  await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Rotas',exact:true}).click();
+  await expect(page.getByRole('cell',{name:'Sem responsáveis',exact:true}).first()).toBeVisible();
+  await page.getByRole('navigation',{name:'Navegação territorial'}).getByRole('button',{name:'Consulta de CEPs',exact:true}).click();
+  await page.getByLabel('Buscar CEP').fill('99999999');
+  await page.getByRole('button',{name:'Pesquisar',exact:true}).click();
+  await expect(page.getByRole('alert').filter({hasText:'Pesquisa territorial indisponível'})).toBeVisible();
+  await expect(page.getByRole('cell',{name:'01001000',exact:true})).toHaveCount(0);
+  expect(legacyReads).toBe(0);
 });

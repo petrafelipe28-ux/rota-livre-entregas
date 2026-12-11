@@ -6,11 +6,14 @@ import { db, rpc } from '@/lib/supabase';
 import { normalizedCep, type ImportRow, type OriginalDeliverySource } from '@/lib/imports';
 import { downloadDeliveryFile } from '@/lib/delivery-export';
 import { displayBrl } from '@/lib/delivery-display';
+import { displayCents } from '@/lib/driver-operation';
 import type { Profile, Route } from '@/lib/types';
 import { Busy, Field, Modal } from './ui';
+import { territorialImpediments, territorialImpedimentLabel } from '@/lib/territorial-impediments';
 
 type Decision = {
   reason: string;
+  impediments?: string[];
   driver_id?: string;
   route_id?: string;
   date?: string;
@@ -25,6 +28,7 @@ type Decision = {
 };
 type Batch = { id: string; version: number; total: number; created_at: string; approved_at?: string };
 type Item = { id: string; line: number; payload: ImportRow; decision: Decision; manual_driver_id?: string };
+type TerritorialOrigin = { item_id:string; automatic:boolean; route_number:string|null; driver_code:string|null; limit_cents:string|null };
 type Audit = {
   id: string; actor_id: string; item_id: string | null; kind: string; reason: string | null;
   previous_driver_id: string | null; new_driver_id: string | null; created_at: string;
@@ -34,7 +38,7 @@ const reasons: Record<string, string> = {
   unverified_address: 'Endereço sem correspondência conferida para este CEP, cidade e UF',
   address_conflict: 'Bairro informado diverge do endereço conferido',
   no_coverage: 'CEP ou localidade sem cobertura vigente',
-  cep_driver_review: 'Motorista do planejamento diverge da cobertura vigente; revise a atribuição',
+  cep_driver_review: 'Revisão territorial necessária',
   ambiguous: 'Coberturas sobrepostas',
   inactive_driver: 'Motorista inativo',
   unverified_area: 'Falta comprovar bairro ou coordenadas exigidas pela cobertura',
@@ -60,6 +64,11 @@ function totalBrl(items: Item[], field: 'invoice_amount' | 'order_amount') {
     }
   }
   return count ? `R$ ${(cents / 100n).toLocaleString('pt-BR')},${String(cents % 100n).padStart(2,'0')} · ${count} com valor` : 'Valor não informado';
+}
+
+function totalMeasure(items:Item[],field:'volumes'|'weight') {
+  const values=items.map(item=>item.payload[field]).filter((value):value is number=>value != null && Number.isFinite(value));
+  return values.length ? `${values.reduce((sum,value)=>sum+value,0).toLocaleString('pt-BR')} (${values.length} informado(s))` : 'Não informado';
 }
 
 function totalsByDate(items: Item[]) {
@@ -118,6 +127,7 @@ export default function DistributionPanel({ people, routes, initialId, pendingOn
   const [batches, setBatches] = useState<Batch[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [audit, setAudit] = useState<Audit[]>([]);
+  const [origins,setOrigins]=useState<TerritorialOrigin[] | null>(null);
   const [editing, setEditing] = useState<Item | null>(null);
   const [viewing, setViewing] = useState<Item | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -150,9 +160,10 @@ export default function DistributionPanel({ people, routes, initialId, pendingOn
         return;
       }
       if (!selected) return;
-      const [rows, logs] = await Promise.all([
+      const [rows, logs, territorialOrigins] = await Promise.all([
         db().from('distribution_items').select('id,line,payload,decision,manual_driver_id').eq('batch_id', selected).order('line').range(0,999),
         db().from('distribution_audit').select('id,item_id,actor_id,kind,reason,previous_driver_id,new_driver_id,created_at').eq('batch_id', selected).order('created_at', { ascending: false }).limit(100),
+        rpc('list_territorial_batch_origins',{p_batch:selected}).catch(()=>null),
       ]);
       if (rows.error || logs.error) throw rows.error ?? logs.error;
       const header = available.find((entry) => entry.id === selected);
@@ -160,6 +171,7 @@ export default function DistributionPanel({ people, routes, initialId, pendingOn
       if (received.length !== header?.total) throw new Error('Lote incompleto');
       setItems(received);
       setAudit(logs.data);
+      setOrigins(Array.isArray(territorialOrigins) ? territorialOrigins as TerritorialOrigin[] : null);
       if (checkProximity) {
         setRoutingNotice('');
         const ids = header?.approved_at ? [] : received.filter(({ decision }) => {
@@ -229,6 +241,14 @@ export default function DistributionPanel({ people, routes, initialId, pendingOn
     groups.set(key, group);
   }
   const pending = groups.get('')?.length ?? 0;
+  const originByItem=new Map((origins ?? []).map(origin=>[origin.item_id,origin]));
+  const isAutomatic=(item:Item)=>originByItem.get(item.id)?.automatic ?? ['automatic','route_proximity'].includes(item.decision.reason);
+  const routeGroups=new Map<string,Item[]>();
+  for(const item of items) {
+    const route=originByItem.get(item.id)?.route_number;
+    if(!route) continue;
+    const group=routeGroups.get(route) ?? [];group.push(item);routeGroups.set(route,group);
+  }
   async function mutate(action: string, args: Record<string, unknown>, success: string) {
     if (!batch || saving || routingProgress) return;
     setSaving(true);
@@ -293,20 +313,29 @@ export default function DistributionPanel({ people, routes, initialId, pendingOn
             <div><b>{items.length}</b> Importadas para revisão</div>
             <div><b>{items.filter((item) => item.decision.reason === 'automatic').length}</b> Atribuídas por cobertura</div>
             {items.some((item) => item.decision.reason === 'route_proximity') && <div><b>{items.filter((item) => item.decision.reason === 'route_proximity').length}</b> Atribuídas por menor desvio</div>}
-            <div><b>{items.filter((item) => item.decision.reason === 'manual').length}</b> Atribuídas manualmente</div>
+            <div><b>{items.filter((item) => item.decision.driver_id && isAutomatic(item)).length}</b> Atribuições automáticas</div>
+            {origins!==null && <div><b>{items.filter((item) => item.decision.driver_id && !isAutomatic(item)).length}</b> Atribuições manuais ou legadas</div>}
             <div><b>{pending}</b> Pendentes</div>
             <div><b>{totalBrl(items, 'invoice_amount')}</b> Total das notas fiscais</div>
             <div><b>{totalBrl(items, 'order_amount')}</b> Total dos pedidos</div>
           </div>
           <p className="muted">Os totais financeiros somam os valores informados nas linhas de entrega.</p>
+          {origins===null && <p className="notice info">A origem territorial das sugestões não está disponível neste ambiente.</p>}
+          {routeGroups.size>0 && <details><summary>Totais por rota territorial</summary>{[...routeGroups].map(([route,group])=><p key={route}><strong>RT-{route.padStart(3,'0')}</strong> · {group.length} entrega(s) · Volumes: {totalMeasure(group,'volumes')} · Peso (kg): {totalMeasure(group,'weight')} · NF {totalBrl(group,'invoice_amount')}</p>)}<p>O limite financeiro é conferido por saída na aprovação.</p></details>}
           {pending > 0 && <p className="notice warning"><AlertTriangle size={17} /> Pendente de conferência — região não identificada ou ambígua.</p>}
           {pendingOnly && pending === 0 && <p className="notice info">O lote está sem pendências.</p>}
           <div className="distribution-groups">
-            {[...groups].filter(([id]) => !pendingOnly || id === '').map(([id, deliveries]) => (
+            {[...groups].filter(([id]) => !pendingOnly || id === '').map(([id, deliveries]) => {
+              const driverOrigin=deliveries.map(item=>originByItem.get(item.id)).find(Boolean);
+              return (
               <details key={id} open={!id || groups.size === 1}>
                 <summary>{id ? driverName(id) : 'Pendentes de conferência'} · {deliveries.length} entrega(s)</summary>
                 <div className="distribution-group-totals">{id ? totalsByDate(deliveries) :
                   <>NF {totalBrl(deliveries, 'invoice_amount')} · Pedidos {totalBrl(deliveries, 'order_amount')}</>}
+                  {id && driverOrigin && <div>
+                    Código {driverOrigin.driver_code ?? 'não informado'} · Limite financeiro por saída: {driverOrigin.limit_cents == null ? 'não configurado' : displayCents(BigInt(driverOrigin.limit_cents))}
+                    <br />Volumes: {totalMeasure(deliveries,'volumes')} · Peso (kg): {totalMeasure(deliveries,'weight')}
+                  </div>}
                 </div>
                 <div className="table-wrap"><table>
                   <thead><tr><th>Entrega</th><th>Endereço</th><th>Valores</th><th>Decisão</th><th>Ação</th></tr></thead>
@@ -315,7 +344,9 @@ export default function DistributionPanel({ people, routes, initialId, pendingOn
                       <td><strong>{item.payload.customer}</strong><small>Pedido {item.payload.order_number || '—'} · NF {item.payload.invoice_number || '—'}</small></td>
                       <td>{item.payload.address}<small>{item.payload.district ? `${item.payload.district} · ` : ''}{item.payload.city}/{item.payload.state} · CEP {item.payload.postal_code || '—'}</small></td>
                       <td>{displayBrl(item.payload.invoice_amount)}<small>Pedido {displayBrl(item.payload.order_amount)}</small></td>
-                      <td>{reasons[item.decision.reason] ?? item.decision.reason}
+                      <td>{item.decision.driver_id && originByItem.has(item.id) ? (isAutomatic(item) ? 'Sugestão territorial automática' : 'Escolha territorial manual') : reasons[item.decision.reason] ?? item.decision.reason}
+                        {!item.decision.driver_id && item.decision.impediments?.length ? <small>{territorialImpediments(item.decision).map(territorialImpedimentLabel).join(' · ')}</small> : null}
+                         {originByItem.get(item.id)?.route_number && <small>Rota RT-{originByItem.get(item.id)!.route_number!.padStart(3,'0')}</small>}
                         {item.decision.rule && <small>{item.decision.rule.name} · {item.decision.rule.first_cep} a {item.decision.rule.last_cep}</small>}
                         {item.decision.rules?.map((rule) => <small key={rule.id}>{rule.name} · {rule.first_cep} a {rule.last_cep}</small>)}
                         {item.decision.proximity?.outcome === 'tie' && <small>Mesmo desvio em metros para dois ou mais motoristas</small>}
@@ -335,7 +366,7 @@ export default function DistributionPanel({ people, routes, initialId, pendingOn
                   ))}</tbody>
                 </table></div>
               </details>
-            ))}
+            );})}
           </div>
           {!batch.approved_at && (
             <div className="actions">

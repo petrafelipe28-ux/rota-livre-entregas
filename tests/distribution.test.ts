@@ -34,6 +34,13 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       // next-day migration requires the separate 012/013 financial fixture.
       if (name === '20261202194056_next_day_selected_routes.sql' || name === '20261204192646_cep_driver_route_workbook.sql') continue;
       const sql = await readFile(new URL(name, folder), 'utf8');
+      if (name === '20261211143617_territorial_management.sql') {
+        await t.test('ensaio da gestão territorial reverte os novos objetos', async () => {
+          const before=(await pg.query("select to_regprocedure('public.inspect_territorial_cep(text,date)')::oid as inspection, to_regclass('private.territorial_driver_defaults') as defaults")).rows;
+          await pg.exec(sql.replace(/commit;\s*$/i,'rollback;'));
+          assert.deepEqual((await pg.query("select to_regprocedure('public.inspect_territorial_cep(text,date)')::oid as inspection, to_regclass('private.territorial_driver_defaults') as defaults")).rows,before);
+        });
+      }
       if (name === '20261209152925_territorial_batch_integration.sql') {
         await t.test('ensaio territorial com ROLLBACK preserva as funções e não instala tabelas', async () => {
           const probe=`select to_regclass('private.territorial_batch_items')::text as marker,
@@ -92,7 +99,7 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
     const date = '2026-11-18';
     const prepare = async (rows: ReturnType<typeof data>[]) => rpc(manager, 'prepare_distribution', date, JSON.stringify(rows));
     const items = (batch: string) => as(manager, 'select * from public.distribution_items where batch_id=$1 order by line', [batch]);
-    const decision = (item: Record<string, unknown>) => item.decision as { reason: string; driver_id?: string; rule?: { id: string } };
+    const decision = (item: Record<string, unknown>) => item.decision as { reason: string; driver_id?: string; rule?: { id: string }; impediments?:string[] };
 
     for (const cep of ['01001000','02002000','03003000','04004000']) {
       await pg.query(`insert into private.distribution_addresses(cep,state,city,address,district,lat,lng)
@@ -676,9 +683,71 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       await rpc(manager,'set_territorial_driver_day',driver,date,0,true,100,1000);
       await rpc(manager,'set_territorial_driver_day',other,date,0,true,100,1000);
       await rpc(manager,'activate_territorial_base',plan);
+      const inspect=async (day:string)=>await rpc(manager,'inspect_territorial_cep','09009000',day) as unknown as {candidates:Array<{profile_id:string;priority:number;available:boolean|null;max_volumes:number|null;settings_source:string|null}>};
+      const candidate=(result:Awaited<ReturnType<typeof inspect>>)=>result.candidates.find(item=>item.profile_id===driver)!;
+      const third=randomUUID();
+      await pg.query('insert into auth.users(id,email) values($1,$2)',[third,`${third}@test.invalid`]);
+      await pg.query("update public.profiles set name='Motorista C' where id=$1",[third]);
+      await assert.rejects(rpc(driver,'manage_territorial_route_driver',plan,'1','Motorista C',third,null,3),/gestor/i);
+      await assert.rejects(rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista C',driver,null,3),/não corresponde/i);
+      await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista C',third,null,3);
+      assert.equal((await inspect(date)).candidates.length,3);
+      await assert.rejects(rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista C',third,3,2),/prioridade/i);
+      await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista C',third,3,4);
+      assert.equal((await inspect(date)).candidates.find(item=>item.profile_id===third)?.priority,4);
+      await assert.rejects(rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista C',third,3,null),/alterado/i);
+      await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista B',other,2,null);
+      await rpc(manager,'refresh_single_driver_territorial_plan',plan);
+      assert.equal((await inspect(date)).candidates.some(item=>item.profile_id===other),false);
+      await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista B',other,null,2);
+      await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista C',third,4,null);
+      assert.equal((await inspect(date)).candidates.length,2);
+      // A rota vazia permanece vazia mesmo ao retomar a mesma importação.
+      await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista A',driver,1,null);
+      await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista B',other,2,null);
+      await rpc(manager,'refresh_single_driver_territorial_plan',plan);
+      await rpc(manager,'activate_territorial_base',plan);
+      assert.equal((await inspect(date)).candidates.length,0);
+      assert.equal(Number(await rpc(manager,'append_cep_driver_chunk',plan,0,JSON.stringify([{cep:'09009000',driver_id:null,route_metadata:metadata}]))),1);
+      await rpc(manager,'refresh_single_driver_territorial_plan',plan);
+      assert.equal((await inspect(date)).candidates.length,0);
+      const emptyBatch=await prepare([data('territorial-empty',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10})]);
+      assert.deepEqual(decision((await items(emptyBatch))[0]).impediments,['no_responsible']);
+      await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista A',driver,null,1);
+      await rpc(manager,'manage_territorial_route_driver',plan,'1','Motorista B',other,null,2);
+      await rpc(manager,'bind_territorial_driver_name','Nome alternativo',third,null);
+      await pg.query('update public.profiles set active=false where id=$1',[third]);
+      await assert.rejects(rpc(driver,'rebind_inactive_territorial_driver_name','Nome alternativo',driver),/gestor/i);
+      await rpc(manager,'rebind_inactive_territorial_driver_name','Nome alternativo',driver);
+      await assert.rejects(rpc(manager,'rebind_inactive_territorial_driver_name','Nome alternativo',other),/alterado/i);
+      const rebound=await as(manager,'select profile_id from public.resolve_territorial_driver_names($1::text[])',[['Nome alternativo']]);
+      assert.equal(rebound[0].profile_id,driver);
+      assert.equal(candidate(await inspect('2026-12-10')).available,null);
+      await assert.rejects(rpc(driver,'set_territorial_driver_defaults',driver,0,true,3,30),/gestor/i);
+      assert.equal(Number(await rpc(manager,'set_territorial_driver_defaults',driver,0,true,3,30)),1);
+      await assert.rejects(rpc(manager,'set_territorial_driver_defaults',driver,0,true,3,30),/alterada/i);
+      assert.equal(candidate(await inspect('2026-12-10')).available,true);
+      assert.equal(candidate(await inspect('2026-12-10')).max_volumes,3);
+      await rpc(manager,'set_territorial_driver_day',driver,'2026-12-10',0,false,2,20);
+      assert.equal(candidate(await inspect('2026-12-10')).available,false);
+      assert.equal(candidate(await inspect('2026-12-10')).settings_source,'day');
+      const defaultBatch=await rpc(manager,'prepare_distribution','2026-12-11',JSON.stringify([
+        data('territorial-default',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10}),
+      ]));
+      assert.equal(decision((await items(defaultBatch))[0]).driver_id,driver);
+      await rpc(manager,'set_territorial_driver_defaults',driver,1,false,null,null);
+      await assert.rejects(rpc(manager,'approve_distribution',defaultBatch,1),/mudou|recalcule/i);
+      const overview=await rpc(manager,'territorial_plan_overview',plan) as unknown as {active:boolean;total:number;routes:Array<{route:string;count:number}>};
+      assert.equal(overview.active,true);assert.equal(overview.total,1);assert.deepEqual(overview.routes,[{route:'1',count:1}]);
+      const found=await as(manager,'select cep from public.search_territorial_ceps($1,0,$2,$3,$4,$5)',[plan,'9009','1',driver,'normal']);
+      assert.equal(found.length,1);
+      await assert.rejects(as(driver,'select * from public.search_territorial_ceps($1,0,$2,$3,$4,$5)',[plan,'','',null,'']),/gestor/i);
       const batch=await prepare([data('territorial-multi',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10})]);
       const outcome=decision((await items(batch))[0]);
       assert.ok([driver,other].some(id=>id===outcome.driver_id),`A base territorial não foi considerada: ${JSON.stringify(outcome)}`);
+      const origins=await as(manager,'select automatic,route_number from public.list_territorial_batch_origins($1)',[batch]);
+      assert.deepEqual(origins,[{automatic:true,route_number:'1'}]);
+      await assert.rejects(as(driver,'select * from public.list_territorial_batch_origins($1)',[batch]),/gestor/i);
       await rpc(manager,'approve_distribution',batch,1);
       const [saved]=await as(manager,`select r.driver_id from public.distribution_items i join public.deliveries d on d.id=i.delivery_id join public.routes r on r.id=d.route_id where i.batch_id=$1`,[batch]);
       assert.equal(saved.driver_id,outcome.driver_id);
@@ -702,6 +771,9 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       const limited=await prepareOther(Array.from({length:3},(_,index)=>data(`territorial-cap-${index}`,{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10})));
       const limitedRows=await items(limited);
       assert.deepEqual(limitedRows.map(item=>decision(item).driver_id??null),[other,other,null]);
+      assert.ok(decision(limitedRows[2]).impediments?.includes('volume_capacity'));
+      assert.ok(decision(limitedRows[2]).impediments?.includes('weight_capacity'));
+      assert.ok(decision(limitedRows[2]).impediments?.includes('driver_unavailable'));
       await assert.rejects(rpc(manager,'approve_distribution',limited,1),/pendências/i);
       const stale=await prepareOther([data('territorial-stale',{postal_code:'09009000',city:'Guarulhos',volumes:1,weight:10})]);
       assert.equal(decision((await items(stale))[0]).driver_id,other);
@@ -813,6 +885,7 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       ]));
       const [riskItem]=await items(risky);
       assert.equal(decision(riskItem).reason,'cep_driver_review');
+      assert.deepEqual(decision(riskItem).impediments,['risk']);
       assert.equal(decision(riskItem).driver_id,undefined);
       await assert.rejects(rpc(manager,'approve_distribution',risky,1),/pendências/i);
       await assert.rejects(rpc(manager,'review_distribution_item',risky,1,riskItem.id,
@@ -843,6 +916,12 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
       const progress=await rpc(manager,'get_cep_driver_plan_progress',originalPlan) as unknown as {confirmed:number;total:number};
       assert.equal(progress.confirmed,9050);assert.equal(progress.total,9050);
       await rpc(manager,'activate_territorial_base',originalPlan);
+      const stats=await rpc(manager,'territorial_plan_overview',originalPlan) as unknown as {total:number;routes:Array<unknown>;risk:number};
+      assert.equal(stats.total,9050);assert.equal(stats.routes.length,14);assert.equal(stats.risk,1);
+      const exact=await as(manager,'select cep from public.search_territorial_ceps($1,0,$2,$3,$4,$5)',[originalPlan,selected.cep,'',first,'']);
+      assert.deepEqual(exact,[{cep:selected.cep}]);
+      const risks=await as(manager,'select cep from public.search_territorial_ceps($1,0,$2,$3,$4,$5)',[originalPlan,'','',null,'risk']);
+      assert.equal(risks.length,1);
       const mapped=await as(manager,'select route_number,driver_name from public.list_territorial_route_drivers($1)',[originalPlan]);
       assert.equal(new Set(mapped.map(row=>row.route_number)).size,14);
       assert.equal(new Set(mapped.map(row=>String(row.driver_name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR'))).size,15);
@@ -862,6 +941,23 @@ test('PostgreSQL decide, revisa e aprova a distribuição com isolamento e atomi
           where d.delivery_reference like 'original-workbook-%'`);
         assert.equal(visible.length,2);assert.ok(visible.every(row=>row.driver_id===driverId));
       }
+    });
+    await t.test('revisão de conflito altera a rota usada pelo motor sem liberar RISCO', async()=>{
+      const id=randomUUID();
+      const conflict={routes:['1','2'],routeDrivers:{'1':['Motorista A'],'2':['Motorista B']},driverNames:['Motorista A','Motorista B'],lines:[2,3],risk:false,errors:['conflito']};
+      const risk={...conflict,routes:['1','RISCO'],risk:true};
+      await rpc(manager,'begin_cep_driver_plan',id,'conflitos.xlsx','f'.repeat(64),'ROTA',2);
+      await rpc(manager,'append_cep_driver_chunk',id,0,JSON.stringify([{cep:'09008000',driver_id:null,route_metadata:conflict},{cep:'09008001',driver_id:null,route_metadata:risk}]));
+      await rpc(manager,'activate_territorial_base',id);
+      const inspect=async(cep:string)=>await rpc(manager,'inspect_territorial_cep',cep,'2026-11-18') as unknown as {status:string;route_number?:string};
+      assert.equal((await inspect('09008000')).status,'route_conflict');
+      await assert.rejects(rpc(driver,'resolve_territorial_route_conflict',id,1,'1',JSON.stringify(conflict)),/gestor/i);
+      await assert.rejects(rpc(manager,'resolve_territorial_route_conflict',id,2,'1',JSON.stringify(risk)),/RISCO/i);
+      await rpc(manager,'resolve_territorial_route_conflict',id,1,'1',JSON.stringify(conflict));
+      assert.equal((await inspect('09008000')).route_number,'1');
+      await assert.rejects(rpc(manager,'resolve_territorial_route_conflict',id,1,'2',JSON.stringify(conflict)),/alterado/i);
+      const changed=await pg.query<{original:unknown}>("select route_metadata->'originalRoutes' original from private.cep_driver_plan_rows where plan_id=$1 and line_number=1",[id]);
+      assert.deepEqual(changed.rows[0].original,['1','2']);
     });
   } finally {
     await pg.close();

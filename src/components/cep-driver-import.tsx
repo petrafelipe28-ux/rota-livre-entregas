@@ -10,6 +10,7 @@ import {saveCepDriverBatches, type CepDriverProgress} from '@/lib/cep-driver-bat
 import { normalizeOperationalName } from '@/lib/territorial-workbook';
 import type { DriverNameResolution } from '@/lib/territorial-driver-matching';
 import TerritorialDriverDay from './territorial-driver-day';
+import { territorialImpediments, territorialImpedimentLabel } from '@/lib/territorial-impediments';
 import {
   cepDriverCsv,
   cepDriverErrorsCsv,
@@ -34,13 +35,13 @@ function downloadCsv(content: string, fileName: string) {
 }
 
 export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
+  const [tab,setTab]=useState<'overview'|'import'|'routes'|'drivers'|'availability'|'exceptions'|'consult'|'history'>('overview');
+  const [step,setStep]=useState(1);
   const [rows, setRows] = useState<RawRow[]>([]);
   const [routeRows,setRouteRows]=useState<RouteWorkbookRow[]>([]);
   const [confirmDuplicates,setConfirmDuplicates]=useState(false);
-  const [routeSelections,setRouteSelections]=useState<Record<string,string>>({});
   const [nameResolutions,setNameResolutions]=useState<DriverNameResolution[]>([]);
   const [nameSelections,setNameSelections]=useState<Record<string,string>>({});
-  const [rowSelections,setRowSelections]=useState<Record<string,{route:string;driver:string}>>({});
   const [mapping, setMapping] = useState<CepDriverMapping>({ cep: '', driver: '' });
   const [fileName, setFileName] = useState('');
   const [selectedFile,setSelectedFile]=useState<File | null>(null);
@@ -55,14 +56,23 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
   const [planPage,setPlanPage]=useState(0);
   const [planRows,setPlanRows]=useState<Array<{line_number:number;cep:string;driver_id:string | null;driver_name:string | null;route_metadata?:RouteWorkbookRow & {selectedRoute?:string}}>>([]);
   const [editing,setEditing]=useState<{line:number;oldCep:string;oldDriver:string;cep:string;driver:string}|null>(null);
-  const [routeEditing,setRouteEditing]=useState<{line:number;route:string;driver:string;metadata:RouteWorkbookRow & {selectedRoute?:string}}|null>(null);
+  const [conflict,setConflict]=useState<{line:number;route:string;metadata:RouteWorkbookRow}|null>(null);
   const [routeOptions,setRouteOptions]=useState<string[]>([]);
-  const [groupRoute,setGroupRoute]=useState('');
-  const [groupDriver,setGroupDriver]=useState('');
   const [savedId, setSavedId] = useState('');
   const [batchProgress,setBatchProgress]=useState<CepDriverProgress|null>(null);
   const [historyError, setHistoryError] = useState('');
   const [territorialMessage,setTerritorialMessage]=useState('');
+  const [planOverview,setPlanOverview]=useState<{active:boolean;total:number;risk:number;conflicts:number;routes:{route:string;count:number}[]}|null>(null);
+  const [planDrivers,setPlanDrivers]=useState<Array<{route_number:string;route_code:string;driver_name:string;priority:number;profile_id:string|null;driver_code:string|null;status:string}>>([]);
+  const [cepFilter,setCepFilter]=useState('');
+  const [routeFilter,setRouteFilter]=useState('');
+  const [driverFilter,setDriverFilter]=useState('');
+  const [statusFilter,setStatusFilter]=useState('');
+  const [pendingCounts,setPendingCounts]=useState<Record<string,number>|null>(null);
+  const [manageRoute,setManageRoute]=useState('');
+  const [newResponsible,setNewResponsible]=useState('');
+  const [newPriority,setNewPriority]=useState('');
+  const [priorityEdits,setPriorityEdits]=useState<Record<string,string>>({});
   const demo = isDemo();
   const batchesEnabled=process.env.NEXT_PUBLIC_CEP_DRIVER_BATCHES === '1';
   const routeSavingEnabled=batchesEnabled && process.env.NEXT_PUBLIC_CEP_ROUTE_WORKBOOK === '1';
@@ -76,6 +86,17 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
     return names;
   },[routeRows]);
   const previewRoutes=useMemo(()=>[...new Set(routeRows.flatMap(row=>row.routes))].filter(route=>route.trim().toLowerCase()!=='risco').sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true})),[routeRows]);
+  const previewRouteDetails=useMemo(()=>{
+    const details=new Map<string,{count:number;names:string[]}>();
+    for(const row of routeRows) for(const route of row.routes) {
+      const entry=details.get(route) ?? {count:0,names:[]};
+      entry.count++;
+      for(const name of row.routeDrivers[normalizeOperationalName(route).replace(/^0+(?=\d)/,'')] ?? [])
+        if(!entry.names.includes(name)) entry.names.push(name);
+      details.set(route,entry);
+    }
+    return details;
+  },[routeRows]);
   const headers = rows.length ? Object.keys(rows[0]) : [];
   const preview = useMemo(
     () => reviewCepDriverRows(rows, mapping, drivers),
@@ -114,28 +135,37 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
   async function readPlan(id:string,offset:number) {
     setError('');setBusy(true);
     try {
-      let result:unknown;
-      try {result=await rpc('read_cep_route_plan',{p_id:id,p_offset:offset*50});}
-      catch {result=await rpc('read_cep_driver_plan',{p_id:id,p_offset:offset*50});}
+      // O catálogo identifica o tipo do plano antes de consultar os registros.
+      // Uma falha de pesquisa nunca deve cair em uma consulta sem filtros.
+      const overview=await rpc('territorial_plan_overview',{p_id:id}) as NonNullable<typeof planOverview>;
+      if(!overview || typeof overview.total!=='number' || !Array.isArray(overview.routes)) throw new Error('Não foi possível identificar o tipo de planejamento.');
+      const territorial=overview.total>0;
+      const samePlan=id===viewPlan;
+      const result=territorial
+        ? await rpc('search_territorial_ceps',{p_id:id,p_offset:offset*50,p_cep:samePlan ? cepFilter.replace(/\D/g,'') : '',p_route:samePlan ? routeFilter : '',p_driver:samePlan ? driverFilter || null : null,p_status:samePlan ? statusFilter : ''})
+        : await rpc('read_cep_route_plan',{p_id:id,p_offset:offset*50});
       if(!Array.isArray(result)) throw new Error('Resposta inválida do banco.');
-      if(result.some(row=>row.route_metadata)) {
-        const options=await rpc('list_cep_route_options',{p_id:id});
-        if(!Array.isArray(options)) throw new Error('Não foi possível consultar as rotas.');
+      if(territorial) {
+        const [options,people]=await Promise.all([rpc('list_cep_route_options',{p_id:id}),rpc('list_territorial_route_drivers',{p_id:id})]);
+        if(!Array.isArray(options) || !Array.isArray(people)) throw new Error('Não foi possível consultar as rotas e os responsáveis.');
         setRouteOptions(options.map(item=>item.route));
-      } else setRouteOptions([]);
-      setPlanRows(result);setViewPlan(id);setPlanPage(offset);setEditing(null);setRouteEditing(null);
-    } catch(reason) {setError(reason instanceof Error?reason.message:'Não foi possível consultar o planejamento.');}
-    finally {setBusy(false);}
-  }
-
-  async function resolveRouteRow() {
-    if(!routeEditing) return;
-    setBusy(true);setError('');
-    try {
-      await rpc('resolve_cep_route_row',{p_id:viewPlan,p_line:routeEditing.line,p_route:routeEditing.route,
-        p_driver:routeEditing.driver || null,p_old:routeEditing.metadata});
-      await readPlan(viewPlan,planPage);
-    } catch(reason) {setError(reason instanceof Error?reason.message:'Não foi possível vincular a rota.');}
+        setPlanOverview(overview);
+        const loadedPeople=people as typeof planDrivers;
+        setPlanDrivers(loadedPeople);
+        setNameResolutions([...new Map(loadedPeople.map(person=>[normalizeOperationalName(person.driver_name),{input_name:person.driver_name,profile_id:person.profile_id,driver_code:person.driver_code,status:person.status} as DriverNameResolution])).values()]);
+      } else {
+        setRouteOptions([]);setPlanOverview(null);setPlanDrivers([]);setNameResolutions([]);
+      }
+      if(!samePlan) {
+        setCepFilter('');setRouteFilter('');setDriverFilter('');setStatusFilter('');
+        setManageRoute('');setPriorityEdits({});
+      }
+      setPlanRows(result);setViewPlan(id);setPlanPage(offset);setEditing(null);
+    } catch(reason) {
+      setPlanRows([]);
+      if(id!==viewPlan) {setViewPlan('');setPlanOverview(null);setPlanDrivers([]);setRouteOptions([]);setNameResolutions([]);}
+      setError(reason instanceof Error ? reason.message : 'Não foi possível consultar o planejamento. Os resultados não foram substituídos por uma consulta legada.');
+    }
     finally {setBusy(false);}
   }
 
@@ -149,28 +179,66 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
     setNameResolutions(all);
   }
 
+  async function loadPendingOrders() {
+    setBusy(true);setError('');
+    try {
+      const ids:string[]=[];
+      for(let offset=0;;offset+=500) {
+        const result=await db().from('distribution_batches').select('id').is('approved_at',null).order('id').range(offset,offset+499);
+        if(result.error) throw result.error;
+        ids.push(...result.data.map(row=>row.id));
+        if(result.data.length<500) break;
+      }
+      const counts:Record<string,number>={};
+      for(let start=0;start<ids.length;start+=100) for(let offset=0;;offset+=500) {
+        const result=await db().from('distribution_items').select('id,decision').in('batch_id',ids.slice(start,start+100)).order('id').range(offset,offset+499);
+        if(result.error) throw result.error;
+        for(const row of result.data) {
+          const decision=row.decision as {driver_id?:string;reason?:string;impediments?:unknown};
+          if(!decision?.driver_id) for(const reason of territorialImpediments(decision ?? {})) counts[reason]=(counts[reason] ?? 0)+1;
+        }
+        if(result.data.length<500) break;
+      }
+      setPendingCounts(counts);
+    } catch {setError('Não foi possível consultar os pedidos pendentes.');setPendingCounts(null);}
+    finally {setBusy(false);}
+  }
+
+  async function resolveConflict() {
+    if(!conflict || !conflict.route) return;
+    setBusy(true);setError('');
+    try {
+      await rpc('resolve_territorial_route_conflict',{p_id:viewPlan,p_line:conflict.line,p_route:conflict.route,p_old:conflict.metadata});
+      setConflict(null);
+      await readPlan(viewPlan,planPage);
+    } catch(reason) {setError(reason instanceof Error ? reason.message : 'Não foi possível revisar o conflito.');}
+    finally {setBusy(false);}
+  }
+
+  async function manageRouteDriver(route:string,name:string,profile:string|null,expected:number|null,priority:number|null) {
+    if(!viewPlan || busy) return;
+    setBusy(true);setError('');
+    try {
+      await rpc('manage_territorial_route_driver',{p_id:viewPlan,p_route:route,p_name:name,p_profile:profile,p_expected:expected,p_priority:priority});
+      setNewResponsible('');setNewPriority('');
+      await readPlan(viewPlan,planPage);
+    } catch(reason) {setError(reason instanceof Error ? reason.message : 'Não foi possível atualizar a rota.');}
+    finally {setBusy(false);}
+  }
+
   async function bindDriverName(name:string) {
     const profile=nameSelections[normalizeOperationalName(name)];
     if(!profile) return;
     setBusy(true);setError('');
     try {
-      await rpc('bind_territorial_driver_name',{p_name:name,p_profile:profile,p_expected:null});
-      for(const id of new Set([savedId,viewPlan].filter(Boolean)))
-        await rpc('refresh_single_driver_territorial_plan',{p_id:id});
-      await refreshDriverNames([...namesByRoute.values()].map(item=>item.name));
+      const resolution=nameResolutions.find(item=>normalizeOperationalName(item.input_name)===normalizeOperationalName(name));
+      if(resolution?.status==='inactive') await rpc('rebind_inactive_territorial_driver_name',{p_name:name,p_profile:profile});
+      else await rpc('bind_territorial_driver_name',{p_name:name,p_profile:profile,p_expected:null});
+      const selectedPlan=viewPlan || savedId;
+      if(selectedPlan) await rpc('refresh_single_driver_territorial_plan',{p_id:selectedPlan});
+      await refreshDriverNames(viewPlan ? [...new Set(planDrivers.map(item=>item.driver_name))] : [...namesByRoute.values()].map(item=>item.name));
+      if(viewPlan) await readPlan(viewPlan,planPage);
     } catch(reason) {setError(reason instanceof Error?reason.message:'Não foi possível vincular o motorista.');}
-    finally {setBusy(false);}
-  }
-
-  async function resolveRouteGroup() {
-    if(!groupRoute || !groupDriver || !window.confirm(`Vincular os CEPs pendentes da rota ${groupRoute} ao motorista escolhido? CEPs com rotas conflitantes ou já vinculados não serão alterados.`)) return;
-    setBusy(true);setError('');
-    try {
-      const count=await rpc('resolve_cep_route_group',{p_id:viewPlan,p_route:groupRoute,p_driver:groupDriver});
-      if(typeof count!=='number') throw new Error('O banco não confirmou a vinculação.');
-      await readPlan(viewPlan,planPage);
-      window.alert(`${count} CEP(s) vinculados pelo banco.`);
-    } catch(reason) {setError(reason instanceof Error?reason.message:'Não foi possível vincular a rota.');}
     finally {setBusy(false);}
   }
 
@@ -199,6 +267,7 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
     try {
       await rpc('activate_territorial_base',{p_id:id});
       setTerritorialMessage('Base territorial ativada para novas distribuições.');
+      setPlanOverview(current=>current ? {...current,active:true} : current);
     } catch(reason) {setError(reason instanceof Error ? reason.message : 'Não foi possível ativar a base territorial.');}
     finally {setBusy(false);}
   }
@@ -261,14 +330,6 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
       if(final.confirmed!==normalized.length || final.total!==normalized.length) throw new Error('O banco ainda não confirmou todos os registros.');
       setSavedId(id);
       try {
-        for(let index=0;index<normalized.length;index++) {
-          const choice=rowSelections[String(index)];
-          if(choice?.route && choice.driver) await rpc('resolve_cep_route_row',{
-            p_id:id,p_line:index+1,p_route:choice.route,p_driver:choice.driver,p_old:normalized[index].route_metadata,
-          });
-        }
-        for(const [route,driver] of Object.entries(routeSelections)) if(driver)
-          await rpc('resolve_cep_route_group',{p_id:id,p_route:route,p_driver:driver});
         await rpc('refresh_single_driver_territorial_plan',{p_id:id});
       } catch {
         await refreshHistory();
@@ -286,10 +347,10 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
     setRouteRows([]);
     setNameResolutions([]);setNameSelections({});
     setConfirmDuplicates(false);
-    setRouteSelections({});
-    setRowSelections({});
+    setStep(1);
     setFileName('');
     setSavedId('');
+    setViewPlan('');setPlanOverview(null);setPlanDrivers([]);
     setBatchProgress(null);
     if (!/\.(csv|xlsx)$/i.test(file.name)) {
       setError('Escolha uma planilha CSV ou Excel (.xlsx).');
@@ -326,27 +387,28 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
   }
 
   return (
-    <section className="import-page" aria-label="Importação simplificada de CEP e motorista">
+    <section className="import-page" aria-label="Central de Gestão Territorial">
       <div className="section-heading">
         <div>
-          <h2>CEP + motorista</h2>
-          <p>Envie CEP e Motorista ou uma planilha com as abas ROTA e MOTORISTAS.</p>
+          <h2>Central de Gestão Territorial</h2>
+          <p>Organize bases, rotas, motoristas e exceções da operação.</p>
         </div>
         <button className="btn secondary" type="button"
           onClick={() => downloadCsv(cepDriverTemplateCsv, 'modelo-cep-motorista.csv')}>
           <Download size={17} /> Baixar modelo CSV
         </button>
       </div>
-      <div className="notice info">
-        Esta fase confere CEPs e associa nomes aos motoristas ativos. <strong>Não cria entregas,
-        rotas nem notas fiscais e não altera limites financeiros.</strong>{' '}
-        {demo ? 'Na demonstração, os dados não são enviados ao Supabase.' :
-          'No acesso real, o gestor pode salvar este planejamento separado no Supabase.'}
-        {' '}Após a conferência, você pode baixar a lista normalizada.
-      </div>
-      {!demo && <TerritorialDriverDay drivers={drivers} />}
-      <div className="panel import-card">
-        <label className="upload-zone">
+      <nav className="territorial-tabs" aria-label="Navegação territorial">{([
+        ['overview','Visão geral'],['import','Importação territorial'],['routes','Rotas'],['drivers','Vínculos'],['availability','Disponibilidade'],['exceptions','Pendências'],['consult','Consulta de CEPs'],['history','Histórico']
+      ] as const).map(([id,label])=><button key={id} type="button" className={tab===id?'active':''} aria-current={tab===id?'page':undefined} onClick={()=>setTab(id)}>{label}</button>)}</nav>
+      {error && <p role="alert" className="notice error">{error}</p>}
+      {tab==='overview' && <div className="panel territorial-overview"><h3>Visão geral</h3><p>Grave a base, confira os vínculos e ative o planejamento para novas distribuições.</p><div className="preview-stats"><span>{planOverview?.total ?? (routeRows.length || '—')} CEPs na consulta</span><span>{planOverview?.routes.length ?? (previewRoutes.length || '—')} rotas</span><span>{planOverview ? new Set(planDrivers.map(item=>normalizeOperationalName(item.driver_name))).size : (namesByRoute.size || '—')} nomes informados</span></div><p>Uma base gravada ainda precisa ser ativada. A elegibilidade depende da disponibilidade e da capacidade; pedidos só são gravados após aprovação do gestor.</p><button className="btn primary" type="button" onClick={()=>setTab('import')}>Importar base territorial</button></div>}
+      {tab==='availability' && (demo ? <p className="notice info">A disponibilidade é configurada pelo gestor no ambiente autenticado.</p> : <TerritorialDriverDay drivers={drivers} />)}
+      {tab==='routes' && <div className="panel"><h3>Rotas territoriais</h3><p>Os responsáveis são resolvidos pelo nome vinculado. Uma rota pode ter vários motoristas.</p>{!routeRows.length && !planOverview && <p>Analise uma planilha ou consulte uma base no histórico.</p>}<div className="table-wrap"><table><thead><tr><th>Código</th><th>Rota</th><th>CEPs</th><th>Responsáveis e prioridade</th><th>Situação</th></tr></thead><tbody>{(planOverview?.routes ?? previewRoutes.map(route=>({route,count:previewRouteDetails.get(route)?.count ?? 0}))).map(({route,count})=>{const people=planDrivers.filter(item=>item.route_number===route);const names=planOverview ? people.map(item=>item.driver_name+' ('+item.priority+')') : (previewRouteDetails.get(route)?.names ?? []).map((name,index)=>name+' ('+(index+1)+')');return <tr key={route}><td>RT-{route.padStart(3,'0')}</td><td>{route}</td><td>{count}</td><td>{names.join(', ') || 'Sem responsáveis'} <button className="btn secondary small" type="button" onClick={()=>viewPlan ? setManageRoute(route) : setTab('drivers')}>Gerenciar responsáveis</button></td><td>{people.length ? people.some(item=>!item.profile_id) ? 'Há nomes pendentes' : 'Vínculos reconhecidos' : planOverview ? 'Sem responsáveis' : 'Confira vínculos e disponibilidade'}</td></tr>})}</tbody></table></div>{manageRoute && viewPlan && <div className="panel"><h4>Responsáveis da rota {manageRoute}</h4><p>Altere a prioridade, remova ou inclua um motorista cadastrado. A alteração será usada em novas distribuições.</p>{planDrivers.filter(item=>item.route_number===manageRoute).map(item=>{const key=item.route_number+':'+normalizeOperationalName(item.driver_name);return <div className="territorial-driver-row" key={key}><strong>{item.driver_name}</strong> · {item.driver_code ?? 'Vínculo pendente'} <label>Prioridade <input aria-label={'Prioridade de '+item.driver_name} type="number" min="1" max="1000000" value={priorityEdits[key] ?? item.priority} onChange={event=>setPriorityEdits(current=>({...current,[key]:event.target.value}))}/></label><button type="button" className="btn secondary small" disabled={busy || !item.profile_id || !priorityEdits[key] || Number(priorityEdits[key])===item.priority} onClick={()=>void manageRouteDriver(manageRoute,item.driver_name,item.profile_id,item.priority,Number(priorityEdits[key]))}>Salvar prioridade</button><button type="button" className="btn secondary small" disabled={busy} onClick={()=>{if(window.confirm('Remover este responsável da rota?')) void manageRouteDriver(manageRoute,item.driver_name,item.profile_id,item.priority,null);}}>Remover</button></div>})}<div className="territorial-filters"><label className="field"><span>Motorista cadastrado</span><select value={newResponsible} onChange={event=>setNewResponsible(event.target.value)}><option value="">Selecione</option>{drivers.filter(driver=>driver.active && driver.role==='driver').map(driver=><option key={driver.id} value={driver.id}>{driver.name}</option>)}</select></label><label className="field"><span>Prioridade</span><input type="number" min="1" max="1000000" value={newPriority} onChange={event=>setNewPriority(event.target.value)}/></label><button type="button" className="btn primary" disabled={busy || !newResponsible || !newPriority} onClick={()=>{const driver=drivers.find(item=>item.id===newResponsible);if(driver) void manageRouteDriver(manageRoute,driver.name,driver.id,null,Number(newPriority));}}>Incluir responsável</button></div></div>}</div>}
+      {tab==='exceptions' && <div className="panel"><h3>Pendências e exceções</h3>{!routeRows.length && !planOverview ? <p>Analise uma planilha ou consulte uma base no histórico.</p> : <div className="preview-stats"><span>{planOverview?.risk ?? routeSummary.risk} CEPs RISCO</span><span>{planOverview?.conflicts ?? routeSummary.conflicts} conflitos territoriais</span><span>{routeRows.filter(row=>row.errors.some(error=>error.includes('inválido'))).length} CEPs inválidos na análise</span><span>{demo ? routeSummary.missing.length+routeSummary.ambiguous.length : nameResolutions.filter(item=>!item.profile_id).length} nomes sem vínculo</span></div>}<p>Pedidos sem capacidade, disponibilidade ou limite financeiro suficiente permanecem em revisão na distribuição.</p>{!demo && <><button type="button" className="btn secondary" disabled={busy} onClick={()=>void loadPendingOrders()}>Consultar pedidos pendentes</button>{pendingCounts && <div role="status">{Object.keys(pendingCounts).length===0 ? <p>Nenhum pedido pendente nos lotes em revisão.</p> : Object.entries(pendingCounts).map(([reason,count])=><p key={reason}>{count} pedido(s) · {territorialImpedimentLabel(reason)}</p>)}<small>Um pedido pode ter mais de um impedimento; as contagens não devem ser somadas como total de pedidos. Para detalhes e correções, abra Pendências de distribuição.</small></div>}</>}</div>}
+      <div hidden={tab!=='import'} className="panel import-card">
+        <h3>Importação territorial</h3><ol className="territorial-steps">{['Selecionar e analisar','Vincular motoristas','Revisar indicadores','Gravar base'].map((label,index)=><li key={label} aria-current={step===index+1?'step':undefined}>{index+1}. {label}</li>)}</ol>
+        <div hidden={step!==1}>        <label className="upload-zone">
           <input aria-label="Selecionar planilha de CEP e motorista" type="file"
             accept=".csv,.xlsx" disabled={busy} onChange={(event) => {
               const file=event.target.files?.[0];
@@ -361,34 +423,30 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
         </label>
         {sheets.length>1 && <label className="field"><span>Aba da planilha</span><select value={sheet} disabled={busy} onChange={event=>{setSheet(event.target.value);void load(selectedFile ?? undefined,event.target.value);}}>{sheets.map(item=><option key={item}>{item}</option>)}</select></label>}
         {busy && <p role="status">Conferindo arquivo…</p>}
-        {error && <p role="alert" className="notice error">{error}</p>}
+        </div>
         {routeRows.length>0 && <>
           <div className="file-summary"><FileSpreadsheet size={24}/><div><strong>{fileName}</strong><small>{routeRows.length} CEPs ou linhas inválidas após consolidar duplicidades</small></div></div>
-          <div className="preview-stats" role="status"><span>{routeSummary.read} linhas lidas</span><span>{routeSummary.duplicates} linhas repetidas</span><span>{routeSummary.conflicts} CEPs com rotas conflitantes</span><span>{routeSummary.risk} CEPs RISCO</span><span>{routeSummary.found.length} motoristas ativos reconhecidos</span></div>
+          <div className="preview-stats" role="status"><span>{routeSummary.read} linhas lidas</span><span>{routeSummary.duplicates} linhas repetidas</span><span>{routeSummary.conflicts} CEPs com rotas conflitantes</span><span>{routeSummary.risk} CEPs RISCO</span><span>{nameResolutions.length ? nameResolutions.filter(item=>!!item.profile_id).length : routeSummary.found.length} motoristas ativos reconhecidos</span></div>
           {(demo || nameResolutions.length===0) && routeSummary.missing.length>0 && <p className="notice info">Motoristas não encontrados ou inativos: {routeSummary.missing.join(', ')}. Solicite o cadastro ou vínculo ao gestor.</p>}
           {(demo || nameResolutions.length===0) && routeSummary.ambiguous.length>0 && <p className="notice info">Nomes ambíguos para revisão: {routeSummary.ambiguous.join(', ')}.</p>}
-          {!demo && nameResolutions.length>0 && <div className="panel"><h4>Motoristas informados na planilha</h4>
+          <div hidden={step!==2 && tab!=='drivers'}>{demo && <p>Nomes informados: {[...namesByRoute.values()].map(item=>item.name).join(', ') || 'nenhum'}. O vínculo é realizado pelo gestor no ambiente autenticado.</p>}{!demo && nameResolutions.length>0 && <div className="panel"><h4>Motoristas informados na planilha</h4>
             <p>Vincule cada nome ao cadastro existente uma única vez. Nomes não encontrados permanecem pendentes.</p>
             {nameResolutions.map(result=>{const key=normalizeOperationalName(result.input_name);const info=namesByRoute.get(key);return <div key={key}>
               <strong>{result.input_name}</strong> · Rotas {[...(info?.routes ?? [])].join(', ') || '—'} · {result.driver_code ?? (result.status==='ambiguous'?'Nome ambíguo':result.status==='inactive'?'Motorista inativo':'Pendente')}
-              {(result.status==='missing' || result.status==='ambiguous') && <><label> Motorista cadastrado <select value={nameSelections[key] ?? ''} disabled={busy} onChange={event=>setNameSelections(current=>({...current,[key]:event.target.value}))}>
+              {(result.status==='missing' || result.status==='ambiguous' || result.status==='inactive') && <><label> Motorista cadastrado <select value={nameSelections[key] ?? ''} disabled={busy} onChange={event=>setNameSelections(current=>({...current,[key]:event.target.value}))}>
                 <option value="">Selecione</option>{drivers.filter(driver=>driver.active && driver.role==='driver').map(driver=><option key={driver.id} value={driver.id}>{driver.name}</option>)}
               </select></label><button type="button" className="btn secondary small" disabled={busy || !nameSelections[key]} onClick={()=>void bindDriverName(result.input_name)}>Vincular nome</button></>}
             </div>;})}
-          </div>}
+          </div>}</div>
+          <div hidden={step!==3}>
           {routeSummary.duplicates>0 && <label><input type="checkbox" checked={confirmDuplicates} onChange={event=>setConfirmDuplicates(event.target.checked)}/> Confirmo a consolidação das linhas repetidas, preservando os números das linhas e as divergências para revisão.</label>}
-          <details><summary>Escolher responsável por rota</summary><p>Escolha explicitamente um motorista ativo para cada rota. CEPs com rotas conflitantes e RISCO continuam pendentes para revisão individual.</p>{previewRoutes.map(route=><label className="field" key={route}><span>Rota {route}</span><select value={routeSelections[route] ?? ''} onChange={event=>setRouteSelections(current=>({...current,[route]:event.target.value}))}><option value="">Pendente de escolha</option>{drivers.filter(driver=>driver.active && driver.role==='driver').map(driver=><option value={driver.id} key={driver.id}>{driver.name}</option>)}</select></label>)}</details>
-          <p className="notice info">Abas ROTA e MOTORISTAS cruzadas. Os nomes são preservados; cada CEP permanece pendente de vinculação e conflitos ou RISCO não recebem atribuição automática.</p>
-          <div className="table-wrap"><table><thead><tr><th>Linhas</th><th>CEP</th><th>Rota</th><th>Motorista principal informado</th><th>Motorista adicional informado</th><th>Situação</th><th>Escolha individual</th></tr></thead><tbody>
-            {routeRows.slice(page*50,page*50+50).map((row,index)=>{const key=String(page*50+index),choice=rowSelections[key] ?? {route:'',driver:''};return <tr key={`${row.lines[0]}-${index}`}><td>{row.lines.join(', ')}</td><td>{row.cep || '—'}</td><td>{row.routes.join(', ') || '—'}</td><td>{row.routes.map(route=>row.routeDrivers[route.trim().toLocaleLowerCase('pt-BR').replace(/^0+(?=\d)/,'')]?.[0]).filter(Boolean).join(', ') || '—'}</td><td>{row.routes.flatMap(route=>row.routeDrivers[route.trim().toLocaleLowerCase('pt-BR').replace(/^0+(?=\d)/,'')]?.slice(1) ?? []).join(', ') || '—'}</td><td>{row.errors.join(' ') || (row.risk ? 'RISCO: sem atribuição automática' : 'Pendente de vinculação')}</td><td>{!row.risk && <><select aria-label={`Rota para CEP ${row.cep}`} value={choice.route} onChange={e=>setRowSelections(current=>({...current,[key]:{route:e.target.value,driver:''}}))}><option value="">Escolher rota</option>{row.routes.map(route=><option key={route} value={route}>{route}</option>)}</select><select aria-label={`Responsável pelo CEP ${row.cep}`} value={choice.driver} disabled={!choice.route} onChange={e=>setRowSelections(current=>({...current,[key]:{...choice,driver:e.target.value}}))}><option value="">Pendente</option>{drivers.filter(driver=>driver.active && driver.role==='driver').map(driver=><option value={driver.id} key={driver.id}>{driver.name}</option>)}</select></>}</td></tr>})}
-          </tbody></table></div>
-          <div className="actions"><button type="button" className="btn secondary" disabled={page===0} onClick={()=>setPage(page-1)}>Anterior</button><span>Página {page+1} de {Math.ceil(routeRows.length/50)}</span><button type="button" className="btn secondary" disabled={(page+1)*50>=routeRows.length} onClick={()=>setPage(page+1)}>Próxima</button></div>
-          {!demo && <button type="button" className="btn primary" disabled={busy || !!savedId || !routeSavingEnabled || (routeSummary.duplicates>0 && !confirmDuplicates) || routeRows.some(row=>!/^\d{8}$/.test(row.cep) || row.cep==='00000000' || !row.routes.length)} onClick={()=>void saveRoutePlan()}>{savedId ? 'Planejamento salvo' : busy ? 'Salvando…' : 'Salvar planejamento pendente'}</button>}
+          <p className="notice info">Conflitos e CEPs RISCO permanecem para revisão. Rotas compartilhadas mantêm todos os responsáveis informados.</p></div>
+          <div hidden={step!==4}>          {!demo && <button type="button" className="btn primary" disabled={busy || !!savedId || !routeSavingEnabled || (routeSummary.duplicates>0 && !confirmDuplicates) || routeRows.some(row=>!/^\d{8}$/.test(row.cep) || row.cep==='00000000' || !row.routes.length)} onClick={()=>void saveRoutePlan()}>{savedId ? 'Planejamento salvo' : busy ? 'Salvando…' : 'Salvar planejamento pendente'}</button>}
           {!demo && !routeSavingEnabled && <p className="notice info">A gravação deste formato ainda não está habilitada neste ambiente. A prévia não grava dados.</p>}
           {batchProgress && <div role="status"><progress aria-label="Registros confirmados pelo banco" value={batchProgress.confirmed} max={batchProgress.total}/><p>{batchProgress.confirmed} de {batchProgress.total} registros confirmados pelo banco.</p></div>}
-          {savedId && <p role="status" className="notice info">Planejamento registrado no Supabase. Identificador: {savedId}</p>}
+          {savedId && <p role="status" className="notice info">Base gravada e confirmada no banco. A ativação é uma etapa separada no histórico.</p>}</div>
         </>}
-        {rows.length > 0 && (
+        <div hidden={step!==1}>{rows.length > 0 && (
           <>
             <div className="file-summary">
               <FileSpreadsheet size={24} />
@@ -469,15 +527,18 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
             {savedId && <p role="status" className="notice info">Planejamento registrado no Supabase com sucesso. Identificador: {savedId}</p>}
           </>
         )}
+        </div>
+        {routeRows.length>0 && <div className="actions"><button type="button" className="btn secondary" disabled={step===1 || busy} onClick={()=>setStep(step-1)}>Voltar</button><span>Etapa {step} de 4</span><button type="button" className="btn primary" disabled={step===4 || busy} onClick={()=>setStep(step+1)}>Continuar</button></div>}
       </div>
-      {!demo && (
+      {tab==='drivers' && <div className="panel"><h3>Vínculos de motoristas</h3>{!routeRows.length && !planDrivers.length ? <p>Analise uma planilha ou consulte uma base no histórico para identificar os nomes.</p> : <>{nameResolutions.map(result=>{const key=normalizeOperationalName(result.input_name);return <div key={key} className="territorial-driver-row"><strong>{result.input_name}</strong> · {result.driver_code ?? 'Pendente'} {['missing','ambiguous','inactive'].includes(result.status) && <><select aria-label={'Cadastro para '+result.input_name} value={nameSelections[key] ?? ''} onChange={event=>setNameSelections(current=>({...current,[key]:event.target.value}))}><option value="">Selecione um cadastro</option>{drivers.filter(driver=>driver.active && driver.role==='driver').map(driver=><option key={driver.id} value={driver.id}>{driver.name}</option>)}</select><button type="button" className="btn secondary small" disabled={busy || !nameSelections[key]} onClick={()=>void bindDriverName(result.input_name)}>Vincular nome</button></>}</div>})}{!nameResolutions.length && planDrivers.map(item=><p key={item.route_number+item.driver_name}>{item.driver_name} · rota {item.route_number} · {item.driver_code ?? 'Pendente'}</p>)}</>}</div>}
+      {!demo && (tab==='history' || tab==='consult') && (
         <div className="panel import-card">
           {batchesEnabled && <><h3>Planejamentos em lotes</h3>
             {territorialMessage && <p role="status">{territorialMessage}</p>}
             {batchHistory.length===0 && <p>Nenhum planejamento em lotes encontrado.</p>}
-            {batchHistory.map(item=><p key={item.id}>{item.filename} · {item.confirmed}/{item.total} confirmados · {new Date(item.created_at).toLocaleString('pt-BR')} <button className="btn secondary small" type="button" disabled={busy} onClick={()=>void readPlan(item.id,0)}>Consultar</button> <button className="btn secondary small" type="button" disabled={busy || item.confirmed!==item.total} onClick={()=>void activatePlan(item.id)}>Usar na distribuição</button> <button className="btn secondary small" type="button" disabled={busy || item.confirmed!==item.total} onClick={()=>void activateTerritorialBase(item.id)}>Ativar base territorial</button></p>)}
-            {viewPlan && <>{routeOptions.length>0 && <div className="panel"><h4>Vincular CEPs pendentes de uma rota</h4><p>CEPs conflitantes e já vinculados permanecem para revisão individual.</p><label>Rota <select value={groupRoute} onChange={e=>setGroupRoute(e.target.value)}><option value="">Selecione</option>{routeOptions.filter(route=>route.trim().toLowerCase()!=='risco').map(route=><option key={route} value={route}>{route}</option>)}</select></label><label>Responsável <select value={groupDriver} onChange={e=>setGroupDriver(e.target.value)}><option value="">Selecione</option>{drivers.filter(driver=>driver.active && driver.role==='driver').map(driver=><option value={driver.id} key={driver.id}>{driver.name}</option>)}</select></label><button className="btn secondary" type="button" disabled={busy || !groupRoute || !groupDriver} onClick={()=>void resolveRouteGroup()}>Vincular rota</button></div>}<div className="table-wrap"><table><thead><tr><th>Linha</th><th>CEP</th><th>Rota / nomes informados</th><th>Responsável</th><th>Ação</th></tr></thead><tbody>{planRows.map(row=><tr key={row.line_number}><td>{row.line_number}</td><td>{row.cep}</td><td>{row.route_metadata ? `${row.route_metadata.routes.join(', ')} · ${row.route_metadata.driverNames.join(', ')}` : '—'}</td><td>{row.driver_name ?? 'Pendente'}</td><td>{row.route_metadata ? <button type="button" className="btn secondary small" disabled={busy} onClick={()=>setRouteEditing({line:row.line_number,route:row.route_metadata?.selectedRoute ?? (row.route_metadata!.routes.length===1 ? row.route_metadata!.routes[0] : ''),driver:row.driver_id ?? '',metadata:row.route_metadata!})}>Vincular / revisar</button> : <button type="button" className="btn secondary small" disabled={busy || !row.driver_id} onClick={()=>setEditing({line:row.line_number,oldCep:row.cep,oldDriver:row.driver_id!,cep:row.cep,driver:row.driver_id!})}>Corrigir</button>}</td></tr>)}</tbody></table></div><div className="actions"><button className="btn secondary" type="button" disabled={busy || planPage===0} onClick={()=>void readPlan(viewPlan,planPage-1)}>Anterior</button><span>Página {planPage+1}</span><button className="btn secondary" type="button" disabled={busy || planRows.length<50} onClick={()=>void readPlan(viewPlan,planPage+1)}>Próxima</button></div>
-              {routeEditing && <div className="panel"><h4>Revisar CEP da linha {routeEditing.line}</h4><p>Motoristas informados: {routeEditing.metadata.driverNames.join(', ') || 'nenhum'}</p><label>Rota <select value={routeEditing.route} onChange={e=>setRouteEditing({...routeEditing,route:e.target.value,driver:''})}><option value="">Selecione a rota</option>{routeEditing.metadata.routes.map(route=><option key={route} value={route}>{route}</option>)}</select></label><label>Responsável <select disabled={routeEditing.route.trim().toLowerCase()==='risco'} value={routeEditing.driver} onChange={e=>setRouteEditing({...routeEditing,driver:e.target.value})}><option value="">Pendente de vínculo</option>{drivers.filter(driver=>driver.active && driver.role==='driver').map(driver=><option value={driver.id} key={driver.id}>{driver.name}</option>)}</select></label><div className="actions"><button className="btn primary" type="button" disabled={busy || !routeEditing.route} onClick={()=>void resolveRouteRow()}>Confirmar revisão</button><button className="btn secondary" type="button" disabled={busy} onClick={()=>setRouteEditing(null)}>Cancelar</button></div></div>}
+            {batchHistory.map(item=><p key={item.id}>{item.filename} · {item.confirmed}/{item.total} confirmados · {new Date(item.created_at).toLocaleString('pt-BR')} <button className="btn secondary small" type="button" disabled={busy} onClick={()=>{void readPlan(item.id,0);setTab('consult');}}>Consultar</button></p>)}
+            {viewPlan && <>{planOverview ? <><p>{planOverview?.active ? 'Base territorial ativa' : 'Base territorial gravada; ainda não está ativa'}</p><button className="btn primary" type="button" disabled={busy || planOverview?.active} onClick={()=>void activateTerritorialBase(viewPlan)}>Ativar base territorial</button></> : <details><summary>Planejamento legado</summary><p>Esta ação ativa a cobertura legada, independente da base territorial.</p><button className="btn secondary" type="button" disabled={busy} onClick={()=>void activatePlan(viewPlan)}>Usar cobertura legada</button></details>}{planOverview && <div className="territorial-filters"><label className="field"><span>Buscar CEP</span><input inputMode="numeric" value={cepFilter} onChange={event=>setCepFilter(event.target.value.replace(/\D/g,'').slice(0,8))}/></label><label className="field"><span>Rota</span><select value={routeFilter} onChange={event=>setRouteFilter(event.target.value)}><option value="">Todas</option>{routeOptions.map(route=><option key={route} value={route}>{route}</option>)}</select></label><label className="field"><span>Motorista</span><select value={driverFilter} onChange={event=>setDriverFilter(event.target.value)}><option value="">Todos</option>{drivers.filter(driver=>driver.active && driver.role==='driver').map(driver=><option key={driver.id} value={driver.id}>{driver.name}</option>)}</select></label><label className="field"><span>Situação</span><select value={statusFilter} onChange={event=>setStatusFilter(event.target.value)}><option value="">Todas</option><option value="risk">RISCO</option><option value="conflict">Conflito</option><option value="unlinked">Sem motorista reconhecido</option><option value="normal">Rota única sem RISCO</option></select></label><button type="button" className="btn secondary" disabled={busy} onClick={()=>void readPlan(viewPlan,0)}>Pesquisar</button></div>}<div className="table-wrap"><table><thead><tr><th>Linha</th><th>CEP</th><th>Rota / nomes informados</th><th>Responsável</th><th>Ação</th></tr></thead><tbody>{planRows.map(row=><tr key={row.line_number}><td>{row.line_number}</td><td>{row.cep}</td><td>{row.route_metadata ? `${row.route_metadata.routes.join(', ')} · ${row.route_metadata.driverNames.join(', ')}` : '—'}</td><td>{row.route_metadata ? (row.route_metadata.risk ? 'RISCO' : row.route_metadata.routes.length>1 ? 'Conflito' : 'Consulte os vínculos da rota') : row.driver_name ?? 'Pendente'}</td><td>{row.route_metadata ? (row.route_metadata.routes.length>1 && !row.route_metadata.risk ? <button type="button" className="btn secondary small" disabled={busy} onClick={()=>setConflict({line:row.line_number,route:'',metadata:row.route_metadata!})}>Revisar conflito</button> : '—') : <button type="button" className="btn secondary small" disabled={busy || !row.driver_id} onClick={()=>setEditing({line:row.line_number,oldCep:row.cep,oldDriver:row.driver_id!,cep:row.cep,driver:row.driver_id!})}>Corrigir</button>}</td></tr>)}</tbody></table></div><div className="actions"><button className="btn secondary" type="button" disabled={busy || planPage===0} onClick={()=>void readPlan(viewPlan,planPage-1)}>Anterior</button><span>Página {planPage+1}</span><button className="btn secondary" type="button" disabled={busy || planRows.length<50} onClick={()=>void readPlan(viewPlan,planPage+1)}>Próxima</button></div>
+              {conflict && <div className="panel"><h4>Revisar conflito territorial</h4><p>Escolha uma das rotas informadas. A escolha será usada pelo motor de distribuição e registrada no histórico.</p><label className="field"><span>Rota para o CEP</span><select value={conflict.route} onChange={event=>setConflict({...conflict,route:event.target.value})}><option value="">Selecione</option>{conflict.metadata.routes.map(route=><option key={route} value={route}>{route}</option>)}</select></label><div className="actions"><button className="btn primary" type="button" disabled={busy || !conflict.route} onClick={()=>void resolveConflict()}>Confirmar rota</button><button className="btn secondary" type="button" onClick={()=>setConflict(null)}>Cancelar</button></div></div>}
               {editing && <div className="panel"><h4>Corrigir linha {editing.line}</h4><label>CEP <input value={editing.cep} onChange={e=>setEditing({...editing,cep:e.target.value})} /></label><label>Motorista <select value={editing.driver} onChange={e=>setEditing({...editing,driver:e.target.value})}>{drivers.filter(driver=>driver.active && driver.role==='driver').map(driver=><option value={driver.id} key={driver.id}>{driver.name}</option>)}</select></label><div className="actions"><button className="btn primary" type="button" disabled={busy} onClick={()=>void updatePlanRow()}>Salvar correção</button><button className="btn secondary" type="button" disabled={busy} onClick={()=>setEditing(null)}>Cancelar</button></div></div>}
             </>}
           </>}

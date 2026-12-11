@@ -59,7 +59,7 @@ test('na mesma demo, chega à Agenda V2 e à importação de CEP', async ({ page
   const agenda = await openAgenda(page);
   await expect(agenda.getByRole('button', { name: 'Criar rota do próximo dia' })).toBeVisible();
   await page.getByRole('button', { name: 'Testar importação CEP + motorista' }).click();
-  await expect(page.getByRole('heading', { name: 'CEP + motorista' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Central de Gestão Territorial' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Baixar modelo CSV' })).toBeVisible();
 });
 
