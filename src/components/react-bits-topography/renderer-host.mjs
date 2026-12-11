@@ -12,7 +12,7 @@ export function graphicsSettings(s) {
   return out;
 }
 export function mountGraphics(container, { settings, startEngine, createWorker, preferWorker = false, onReport = () => {}, onStatus = () => {} }) {
-  let alive = true, worker, engine, canvas, session = 0, timer, ready = false, fallbackUsed = false, mainRestarts = 0;
+  let alive = true, worker, engine, canvas, session = 0, timer, ready = false, fallbackUsed = false, mainRestarts = 0, startupRaf = 0;
   let visible = true, current = graphicsSettings(settings), size = {width:1,height:1};
   const media = matchMedia('(prefers-reduced-motion: reduce)');
   let reduced = media.matches, pendingMove, moveRaf = 0;
@@ -24,7 +24,7 @@ export function mountGraphics(container, { settings, startEngine, createWorker, 
   function release() { clearTimeout(timer); timer = undefined; if (worker) {worker.terminate();worker=undefined;} if(engine){engine.dispose();engine=undefined;} }
   function makeCanvas() { canvas?.remove(); canvas=document.createElement('canvas');canvas.className='topography-canvas';canvas.setAttribute('aria-hidden','true');container.append(canvas); }
   function startMain(reuse = false) {
-    if (!alive) return; release(); const id=++session; ready=false; if(!reuse) makeCanvas();
+    if (!alive) return; release(); const id=++session; ready=false; status('initializing'); if(!reuse) makeCanvas();
     try { engine = startEngine(canvas,current,{...size,visible:isVisible(),reduced,devicePixelRatio:window.devicePixelRatio||1,
       onReady:()=>{if(id===session){ready=true;clearTimeout(timer);status('main');}},onReport:v=>{if(id===session)report(v,'main');},
       onLost:()=>{if(id===session){ready=false;status('context-lost');clearTimeout(timer);const check=()=>{if(!alive||id!==session||ready)return;if(!isVisible()){timer=setTimeout(check,10000);return;}if(mainRestarts++<2)startMain();else {release();status('unavailable');}};timer=setTimeout(check,10000);}},onRestore:()=>{if(alive&&id===session&&mainRestarts++<2)startMain(true);},
@@ -49,8 +49,15 @@ export function mountGraphics(container, { settings, startEngine, createWorker, 
     } catch { fallback(id); }
   }
   measure();status('initializing');
-  if(preferWorker&&typeof Worker!=='undefined'&&typeof HTMLCanvasElement.prototype.transferControlToOffscreen==='function')startWorker();else startMain();
-  const resize=()=>{measure();send('resize',size);};
+  // Let the login and its static map paint before shader compilation. The
+  // first successful frame reveals the canvas; failed engines remain hidden.
+  startupRaf=requestAnimationFrame(()=>{
+    startupRaf=requestAnimationFrame(()=>{
+      startupRaf=0;if(!alive)return;measure();
+      if(preferWorker&&typeof Worker!=='undefined'&&typeof HTMLCanvasElement.prototype.transferControlToOffscreen==='function')startWorker();else startMain();
+    });
+  });
+  const resize=()=>{const previous=size;measure();if(previous.width!==size.width||previous.height!==size.height)send('resize',size);};
   const vis=()=>send('setVisible',isVisible());
   const ro=new ResizeObserver(resize);ro.observe(container);
   const io=new IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);vis();});io.observe(container);
@@ -66,7 +73,7 @@ export function mountGraphics(container, { settings, startEngine, createWorker, 
   window.addEventListener('pointermove',move,{passive:true});window.addEventListener('pointerdown',down,{passive:true});window.addEventListener('pointerup',up,{passive:true});window.addEventListener('pointercancel',up,{passive:true});document.documentElement.addEventListener('pointerleave',leave);
   let observer;
   if(typeof PerformanceObserver!=='undefined'&&PerformanceObserver.supportedEntryTypes?.includes('longtask'))try{observer=new PerformanceObserver(list=>{if(isVisible())for(const e of list.getEntries())send('longTask',e.duration);});observer.observe({entryTypes:['longtask']});}catch{observer?.disconnect();}
-  return { update(s){const next=graphicsSettings(s);if(JSON.stringify(next)===JSON.stringify(current))return;current=next;send('updateSettings',current);if(!current.debugPerformance)delete canvas.dataset.topographyPerf;},
-    dispose(){if(!alive)return;alive=false;++session;release();ro.disconnect();io.disconnect();observer?.disconnect();media.removeEventListener('change',onMotion);document.removeEventListener('visibilitychange',vis);window.removeEventListener('pointermove',move);window.removeEventListener('pointerdown',down);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);document.documentElement.removeEventListener('pointerleave',leave);if(moveRaf)cancelAnimationFrame(moveRaf);canvas?.remove();delete container.dataset.topographyStatus;}
+  return { update(s){const next=graphicsSettings(s);if(JSON.stringify(next)===JSON.stringify(current))return;current=next;send('updateSettings',current);if(!current.debugPerformance&&canvas)delete canvas.dataset.topographyPerf;},
+    dispose(){if(!alive)return;alive=false;++session;if(startupRaf)cancelAnimationFrame(startupRaf);release();ro.disconnect();io.disconnect();observer?.disconnect();media.removeEventListener('change',onMotion);document.removeEventListener('visibilitychange',vis);window.removeEventListener('pointermove',move);window.removeEventListener('pointerdown',down);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);document.documentElement.removeEventListener('pointerleave',leave);if(moveRaf)cancelAnimationFrame(moveRaf);canvas?.remove();delete container.dataset.topographyStatus;}
   };
 }

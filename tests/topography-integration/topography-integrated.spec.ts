@@ -69,6 +69,7 @@ test('Topography real continua em movimento durante digitação e autenticação
     const target = page.locator(stage);
     const canvas = page.locator(canvasSelector);
     await expect(target).toHaveAttribute('data-topography-status', expectedMode, { timeout: 30_000 });
+    await expect(canvas).toHaveCSS('opacity', '1', { timeout: 10_000 });
     const idle = await nextReport(page);
     const original = await canvas.elementHandle(); if (!original) throw new Error('Canvas absent');
     // At 390px the graphic may scroll out of view while typing. Keep the canvas

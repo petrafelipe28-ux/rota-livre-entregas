@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createQualityController, activeDelta } from '../src/components/react-bits-topography/quality-controller.mjs';
+import { createQualityController, activeDelta, visualDelta } from '../src/components/react-bits-topography/quality-controller.mjs';
 import { rasterSize, fitMeshCell, bloomPlan, terrainSampling, fieldCacheKey } from '../src/components/react-bits-topography/graphics-quality.mjs';
 
 function run(hz: number, duration: number, maxFps = 60, cpu = 0.4) {
@@ -74,4 +74,19 @@ test('raster cap also protects narrow and hardware-limited render targets', () =
     const r = rasterSize(w,h,2,24000,2048);
     assert.ok(r.width*r.height<=24000 && r.width<=2048 && r.height<=2048);
   }
+});
+
+test('decorative travel cannot jump on a stalled frame', () => {
+  assert.equal(visualDelta(null,1000),0);
+  assert.ok(Math.abs(visualDelta(1000,1016.67)-0.01667)<0.000001);
+  assert.equal(visualDelta(1000,1066),0.066);
+  assert.equal(visualDelta(1000,2500),0.12);
+});
+test('startup chooses a bounded 60 FPS profile before gradually recovering detail', () => {
+  const c = createQualityController();
+  assert.equal(c.quality.fps,60);
+  assert.ok(c.quality.maxPixels<=100000);
+  const initial=c.quality;
+  for(let now=0;now<4500;now+=1000/60) if(c.tick(now)) c.recordFrame(now,0.4);
+  assert.deepEqual(c.quality,initial);
 });
