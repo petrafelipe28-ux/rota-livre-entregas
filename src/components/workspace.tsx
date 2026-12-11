@@ -432,7 +432,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     return (
       <div className="full-loading">
         <Logo />
-        <Busy />
+        <Busy full />
       </div>
     );
   if (!authUser) return <Auth demo={demo} />;
@@ -444,7 +444,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     return (
       <div className="full-loading">
         <Logo />
-        <Busy />
+        <Busy full />
       </div>
     );
   if (!profile || loadError)
