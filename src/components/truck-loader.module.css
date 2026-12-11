@@ -13,3 +13,5 @@ MIT License, Copyright (c) vinodjangid07 (Vinod Jangid) */
 .lampPost { position:absolute; bottom:0; right:-90%; height:90px; width:90px; animation:roadAnimation 1.4s linear infinite; }
 @keyframes roadAnimation { 0% { transform:translateX(0); } 100% { transform:translateX(-350px); } }
 @media(prefers-reduced-motion:reduce) { .truckBody,.road::before,.road::after,.lampPost { animation:none; } }
+
+.loader[data-running='false'] .truckBody,.loader[data-running='false'] .road::before,.loader[data-running='false'] .road::after,.loader[data-running='false'] .lampPost { animation:none; }
