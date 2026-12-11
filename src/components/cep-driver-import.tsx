@@ -433,7 +433,7 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
             <div><span>Vínculos reconhecidos</span><strong>{fmt(linkedNames)} <small> / {fmt(namesTotal)}</small></strong><small>Cadastros ativos associados</small></div>
           </div>
           <div className="territorial-next">
-            <div><h4>{pendingNames>0 ? 'O que falta: vincular motoristas' : 'Confira os responsáveis das rotas'}</h4><p>{pendingNames>0 ? `${fmt(pendingNames)} nome(s) ainda não possuem vínculo ativo. Cadastre os motoristas manualmente na área Motoristas e associe cada nome uma única vez.` : 'Os nomes informados foram reconhecidos. Confira os responsáveis por rota antes da operação.'}</p></div>
+            <div><h4>{namesTotal===0 ? 'Confira as rotas sem responsáveis' : pendingNames>0 ? 'O que falta: vincular motoristas' : 'Confira os responsáveis das rotas'}</h4><p>{namesTotal===0 ? 'Não há responsáveis informados nesta base. Confira as rotas e inclua motoristas cadastrados antes de distribuir pedidos.' : pendingNames>0 ? `${fmt(pendingNames)} nome(s) ainda não possuem vínculo ativo. Cadastre os motoristas manualmente na área Motoristas e associe cada nome uma única vez.` : 'Os nomes informados foram reconhecidos. Confira os responsáveis por rota antes da operação.'}</p></div>
             <button type="button" className="btn primary" disabled={busy} onClick={()=>setTab(pendingNames>0?'drivers':'routes')}>{pendingNames>0?'Conferir vínculos':'Conferir rotas'}</button>
           </div>
           <div className="territorial-overview-detail"><span>{fmt(planOverview?.risk ?? routeSummary.risk)} CEP(s) RISCO · bloqueados para revisão</span><span>{fmt(planOverview?.conflicts ?? routeSummary.conflicts)} conflito(s) de rota</span><button className="text-btn" type="button" onClick={()=>setTab('exceptions')}>Ver pendências</button></div>
@@ -466,10 +466,10 @@ export default function CepDriverImport({ drivers }: { drivers: Profile[] }) {
         <div hidden={tab!=='overview' || (!routeRows.length && !rows.length)} className="territorial-import-review panel import-card">
         {routeRows.length>0 && <>
           <div className="territorial-review-heading"><h3>Conferência do arquivo</h3><span>Importação territorial</span></div>
-          <div className="file-summary"><FileSpreadsheet size={24}/><div><strong>{fileName}</strong><small>{routeRows.length} CEPs ou linhas inválidas após consolidar duplicidades</small></div></div>
+          <div className="file-summary"><FileSpreadsheet size={24}/><div><strong>{fileName}</strong><small>{fmt(routeRows.length)} registros após consolidação</small></div></div>
           <div className="territorial-facts" role="status">
-            <div><strong>{fmt(routeSummary.read)}</strong><span>{routeSummary.read} linhas lidas</span><small>Registros da planilha original</small></div>
-            <div><strong>{fmt(routeSummary.duplicates)}</strong><span>{routeSummary.duplicates} linhas repetidas</span><small>Consolidadas sem duplicar CEPs</small></div>
+            <div><strong>{fmt(routeSummary.read)}</strong><span>Linhas lidas</span><small>Registros da planilha original</small></div>
+            <div><strong>{fmt(routeSummary.duplicates)}</strong><span>Linhas repetidas</span><small>Consolidadas sem duplicar CEPs</small></div>
             <div><strong>{fmt(invalidTerritorialRows)}</strong><span>Registros inválidos</span><small>Precisam de correção antes de gravar</small></div>
           </div>
           {pendingNames>0 && <details className="territorial-name-details"><summary>{fmt(pendingNames)} nome(s) aguardando vínculo</summary><p>{(nameResolutions.length ? nameResolutions.filter(item=>!item.profile_id).map(item=>item.input_name) : [...routeSummary.missing,...routeSummary.ambiguous]).join(', ') || 'Consulte os vínculos da base.'}</p></details>}
