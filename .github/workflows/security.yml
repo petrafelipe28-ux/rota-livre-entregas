@@ -74,7 +74,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 24
-      - run: npm pkg set 'overrides.archiver-utils.glob=14.0.9'
+      - run: npm pkg set 'overrides.archiver-utils.glob=14.0.9' 'overrides.exceljs.unzipper=0.12.5'
       - run: npm install --package-lock-only --ignore-scripts --no-audit
       - name: Gerar delta verificável do lockfile
         run: |
