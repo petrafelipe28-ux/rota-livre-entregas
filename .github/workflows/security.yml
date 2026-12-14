@@ -28,7 +28,15 @@ jobs:
         run: |
           set -euo pipefail
           docker pull ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
-          docker run --rm --network none --user "$(id -u):$(id -g)" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo -v "$GITHUB_WORKSPACE:/repo:ro" ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --redact=100 --no-banner --log-level=error --log-opts="--all"
+          reports="$(mktemp -d "$RUNNER_TEMP/gitleaks.XXXXXX")"
+          trap 'rm -rf "$reports"' EXIT
+          set +e
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo -v "$GITHUB_WORKSPACE:/repo:ro" -v "$reports:/reports" ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --redact=100 --no-banner --log-level=error --log-opts="--all" --report-format=json --report-path=/reports/report.json
+          rc=$?
+          set -e
+          test -f "$reports/report.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])) or []; print("Achados potenciais:",len(r)); [print(x.get("RuleID"), x.get("File"), x.get("StartLine"), str(x.get("Commit",""))[:12]) for x in r]' "$reports/report.json"
+          exit "$rc"
   static-analysis:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -68,7 +76,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
