@@ -77,7 +77,7 @@ async function updateDriver(request: Request, action: 'create' | 'activate') {
       if (authError?.status && authError.status >= 500) throw authError;
       return failure(401, 'Sessão inválida ou expirada. Entre novamente.');
     }
-    const { data: allowed, error: roleError } = await client.rpc('is_manager');
+    const { data: allowed, error: roleError } = await client.rpc('account_admin_allowed');
     if (roleError) throw roleError;
     if (!allowed) return failure(403, 'Acesso exclusivo do gestor ativo.');
 
@@ -111,6 +111,7 @@ async function updateDriver(request: Request, action: 'create' | 'activate') {
       password: parsed.data.password,
       email_confirm: true,
       user_metadata: { name: parsed.data.name },
+      app_metadata: { rotas_admin_action: { actor: user.id, nonce: crypto.randomUUID(), action: 'create', role: 'driver', name: parsed.data.name } },
     });
     if (error) {
       if (error.status === 429) return failure(429, 'Aguarde um minuto e tente novamente.');
