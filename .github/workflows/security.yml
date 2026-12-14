@@ -1,0 +1,95 @@
+name: Segurança complementar
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'supabase/**'
+      - 'package*.json'
+      - '.semgrep.yml'
+      - '.github/workflows/security.yml'
+permissions:
+  contents: read
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Varredura integral do histórico Git (sem divulgar segredos)
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo -v "$GITHUB_WORKSPACE:/repo:ro" ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --redact=100 --no-banner --log-level=error --log-opts="--all"
+  static-analysis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Análise estática com regras locais
+        shell: bash
+        env:
+          SEMGREP_SEND_METRICS: "off"
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/semgrep-env"
+          "$RUNNER_TEMP/semgrep-env/bin/pip" --disable-pip-version-check install semgrep==1.189.0
+          set +e
+          "$RUNNER_TEMP/semgrep-env/bin/semgrep" scan --config .semgrep.yml --metrics=off --disable-version-check --json --output "$RUNNER_TEMP/semgrep.json" --error src
+          rc=$?
+          set -e
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print("Achados:",len(r.get("results",[]))); print("Erros do scanner:",len(r.get("errors",[]))); [print(x["check_id"], x["path"], x["start"]["line"]) for x in r.get("results",[])]; sys.exit(bool(r.get("errors")))' "$RUNNER_TEMP/semgrep.json"
+          exit "$rc"
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=high
+  dependency-candidate:
+    # Avaliação temporária: não altera arquivos versionados nem faz push.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: npm pkg set 'overrides.archiver-utils.glob=14.0.9'
+      - run: npm install --package-lock-only --ignore-scripts --no-audit
+      - name: Gerar delta verificável do lockfile
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from 'node:child_process';
+          import {readFileSync} from 'node:fs';
+          const before=JSON.parse(execFileSync('git',['show','HEAD:package-lock.json'],{encoding:'utf8'}));
+          const after=JSON.parse(readFileSync('package-lock.json','utf8'));
+          const removed=Object.keys(before.packages).filter(k=>!(k in after.packages));
+          const updated=Object.fromEntries(Object.entries(after.packages).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(before.packages[k])));
+          console.log('ROTAS_LOCK_DELTA '+JSON.stringify({removed,updated}));
+          JS
+      - run: npm ci
+      - run: npm audit --audit-level=moderate
+      - name: Compatibilidade do ZIP e das planilhas
+        run: |
+          node --input-type=commonjs -e "const fs=require('node:fs'); const assert=require('node:assert/strict'); const {createRequire}=require('node:module'); const a=require('archiver-utils'); assert.deepEqual(a.file.expand({cwd:process.cwd()},['package.json']),['package.json']); const zipRequire=createRequire(require.resolve('zip-stream')); assert.deepEqual(zipRequire('archiver-utils').file.expand({cwd:process.cwd()},['package.json']),['package.json']); assert.ok(fs.existsSync('package-lock.json'));"
+          npm test
