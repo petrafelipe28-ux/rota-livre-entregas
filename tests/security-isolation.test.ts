@@ -21,6 +21,7 @@ test('hardening: isolamento de dois motoristas, documentos, MFA e sessões de re
       create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}',raw_app_meta_data jsonb default '{}',encrypted_password text);
       create table auth.sessions(id uuid primary key,user_id uuid not null,aal text not null,created_at timestamptz not null,not_after timestamptz);
       create table auth.mfa_factors(id uuid primary key,user_id uuid not null,status text not null);
+      create table auth.audit_log_entries(id uuid default gen_random_uuid(),payload json,created_at timestamptz not null default now());
       create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
       create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb $$;
       grant usage on schema public,auth,storage to authenticated,anon;
@@ -55,6 +56,11 @@ test('hardening: isolamento de dois motoristas, documentos, MFA e sessões de re
     const accounts=await read('proposals/account_administration.sql');
     await pg.exec(segment(accounts,'create table private.account_admin_audit','-- Apenas app_metadata'));
     await pg.exec(await read('proposals/security_center_audit.sql'));
+    await pg.exec(await read('proposals/security_center_health.sql'));
+    await pg.exec(`insert into auth.audit_log_entries(payload,created_at) values
+      ('{"action":"login","email":"not-exposed@example.invalid"}',now()),
+      ('{"action":"verification_attempted"}',now()),
+      ('{"action":"user_recovery_requested"}',now()-interval '2 days');`);
     await pg.query("insert into auth.users(id,email) values($1,'a@example.invalid'),($2,'b@example.invalid'),($3,'manager@example.invalid')",[a,b,manager]);
     await pg.query("update public.profiles set role='manager' where id=$1",[manager]);
     await pg.query("insert into auth.sessions values($1,$2,'aal1',clock_timestamp(),null),($3,$4,'aal1',clock_timestamp(),null),($5,$6,'aal1',clock_timestamp(),null)",[sa,a,sb,b,sm,manager]);
@@ -92,9 +98,20 @@ test('hardening: isolamento de dois motoristas, documentos, MFA e sessões de re
     assert.deepEqual(await as(manager,sm,'select id from public.routes'),[]);
     await assert.rejects(as(manager,sm,'select public.security_center_events(null,20)'),{code:'42501'});
     await assert.rejects(as(a,sa,'select public.security_center_events(null,20)'),{code:'42501'});
+    await assert.rejects(as(a,sa,'select public.security_center_health()'),{code:'42501'});
+    await assert.rejects(as(manager,sm,'select public.security_center_health()'),{code:'42501'});
     assert.deepEqual(await as(manager,sm,'select id from public.routes',[],'password','aal2'),[]);
     await pg.query("update auth.sessions set aal='aal2' where id=$1",[sm]);
     assert.equal((await as(manager,sm,'select count(*)::int as n from public.routes',[],'password','aal2'))[0].n,2);
+    const health=(await as<{v:Record<string,unknown>}>(manager,sm,'select public.security_center_health() v',[],'password','aal2'))[0].v;
+    assert.equal(health.auth_records_24h,2);
+    assert.equal(health.login_records_24h,1);
+    assert.equal(health.mfa_verification_records_24h,1);
+    assert.equal(health.recovery_records_24h,0);
+    assert.equal(health.account_changes_24h,2);
+    assert.equal(health.session_records,3);
+    assert.doesNotMatch(JSON.stringify(health),/not-exposed|example.invalid|payload/);
+    assert.equal((await pg.query<{allowed:boolean}>("select has_function_privilege('anon','public.security_center_health()','EXECUTE') allowed")).rows[0].allowed,false);
     type Page={items:{id:string;action:string;changed_fields:string[]}[];next_before:string|null};
     const first=(await as<{page:Page}>(manager,sm,'select public.security_center_events(null,1) page',[],'password','aal2'))[0].page;
     assert.equal(first.items.length,1);
@@ -110,6 +127,8 @@ test('hardening: isolamento de dois motoristas, documentos, MFA e sessões de re
     await pg.query("update auth.users set email='a-new@example.invalid',raw_app_meta_data=$2 where id=$1",[a,JSON.stringify({rotas_admin_action:{action:'edit',nonce:randomUUID()}})]);
     assert.deepEqual(await as(a,sa,'select id from public.deliveries'),[]);
     assert.deepEqual(await as(a,sa,'select name from storage.objects'),[]);
+    const afterCutoff=(await as<{v:Record<string,unknown>}>(manager,sm,'select public.security_center_health() v',[],'password','aal2'))[0].v;
+    assert.equal(afterCutoff.cutoff_session_records,1);
     await pg.query("insert into auth.sessions values($1,$2,'aal1',clock_timestamp(),null)",[fresh,a]);
     assert.deepEqual(await as(a,fresh,'select id from public.deliveries'),[{id:da}]);
     await pg.query("update public.profiles set active=false where id=$1",[a]);

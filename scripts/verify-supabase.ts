@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { isDisposableHomologation } from '../src/lib/homologation-guard';
 async function main() {
   if (process.env.ALLOW_INTEGRATION_TESTS !== 'true')
     throw new Error(
@@ -13,9 +14,7 @@ async function main() {
   if (!url || !key || !secret)
     throw new Error('Configure as três variáveis do Supabase em .env.hml.');
   const ref = process.env.HML_SUPABASE_PROJECT_REF;
-  if (!ref || !/^[a-z0-9]+$/.test(ref) || ref === 'uegdwuinivypxxhszodxx' ||
-      new URL(url).origin !== 'https://' + ref + '.supabase.co' ||
-      process.env.HML_DISPOSABLE !== 'true') {
+  if (!isDisposableHomologation(url,ref,process.env.HML_DISPOSABLE)) {
     throw new Error('Identifique um projeto descartável separado em HML_SUPABASE_PROJECT_REF e HML_DISPOSABLE.');
   }
   // A chave service_role não deve expor o schema private via PostgREST.
