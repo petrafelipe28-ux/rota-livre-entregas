@@ -36,7 +36,7 @@ test('gestor inscrito precisa concluir MFA antes de consultar a operação',asyn
   expect(operationalReads).toBe(0);
   await page.getByLabel('Código de seis dígitos').fill('999999');
   await page.getByRole('button',{name:'Verificar identidade'}).click();
-  await expect(page.getByRole('alert')).toContainText('Código inválido');
+  await expect(page.getByRole('alert').filter({hasText:'Código inválido'})).toBeVisible();
   expect(operationalReads).toBe(0);
   await page.getByLabel('Código de seis dígitos').fill('123456');
   await page.getByRole('button',{name:'Verificar identidade'}).click();
