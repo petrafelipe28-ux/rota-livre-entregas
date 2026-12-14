@@ -28,7 +28,9 @@ language sql stable security definer set search_path='' as $$
     left join private.account_session_cutoffs c on c.profile_id=s.user_id
     where s.user_id=auth.uid() and s.id::text=auth.jwt()->>'session_id'
       and (s.not_after is null or s.not_after>now())
-      and (c.profile_id is null or s.created_at>c.not_before));
+      and (c.profile_id is null or s.created_at>c.not_before)
+      and exists(select 1 from jsonb_array_elements(case when jsonb_typeof(auth.jwt()->'amr')='array' then auth.jwt()->'amr' else '[]'::jsonb end) m where m->>'method'='password')
+      and not exists(select 1 from jsonb_array_elements(case when jsonb_typeof(auth.jwt()->'amr')='array' then auth.jwt()->'amr' else '[]'::jsonb end) m where m->>'method'='recovery'));
 $$;
 revoke all on function public.operation_session_valid() from public,anon,authenticated;
 grant execute on function public.operation_session_valid() to authenticated;
