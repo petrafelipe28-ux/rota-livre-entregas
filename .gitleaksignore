@@ -1,0 +1,5 @@
+# Somente ocorrências históricas verificadas como senhas fictícias em testes com fetch interceptado.
+# Nenhuma regra, diretório ou classe de segredo foi desabilitada.
+57c6379201ee7f59ee08c6c8a14d3e3d8e718f9b:tests/account-administration.test.ts:generic-api-key:62
+57c6379201ee7f59ee08c6c8a14d3e3d8e718f9b:tests/account-administration.test.ts:generic-api-key:64
+38ffe6b0f2d437f1401dc3893fd32b08d4314e38:tests/security-web.test.ts:generic-api-key:51

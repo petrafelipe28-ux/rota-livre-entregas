@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { Plus, Pencil, Search, ShieldCheck, Users } from 'lucide-react';
+import { Plus, Pencil, Search, ShieldCheck, Users, Eye, EyeOff, Lock, CheckCircle2, Circle } from 'lucide-react';
 import { db } from '@/lib/supabase';
 import type { Profile, Role, Route, Delivery } from '@/lib/types';
 import { Busy, Empty, Field, Modal, ModalClose } from './ui';
@@ -28,12 +28,14 @@ export default function AccountAdministration({people,routes,deliveries,actorId,
   const [error,setError]=useState('');
   const [password,setPassword]=useState('');
   const [confirmation,setConfirmation]=useState('');
+  const [showPassword,setShowPassword]=useState(false);
+  const editingDriver=editor?.kind==='edit' && editor.account.role==='driver';
   const locked=busy||saving||!!loadingId;
   const team=people.filter(p=>p.role==='driver'||p.role==='manager');
   const rows=team.filter(p=>(filter==='all'||p.role===filter)&&p.name.toLocaleLowerCase('pt-BR').includes(search.trim().toLocaleLowerCase('pt-BR'))).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
-  const startCreate=(role:Role)=>{setError('');setPassword('');setConfirmation('');setEditor({kind:'create',role});};
+  const startCreate=(role:Role)=>{setError('');setPassword('');setConfirmation('');setShowPassword(false);setEditor({kind:'create',role});};
   async function startEdit(person:Profile) {
-    setLoadingId(person.id);setError('');setPassword('');setConfirmation('');
+    setLoadingId(person.id);setError('');setPassword('');setConfirmation('');setShowPassword(false);
     try { const account:Account=await requestAccount('GET',undefined,person.id);
       if(account.id!==person.id || !['driver','manager'].includes(account.role) || !account.email) throw new Error('Não foi possível carregar o e-mail desta conta.');
       setEditor({kind:'edit',account});
@@ -60,7 +62,7 @@ export default function AccountAdministration({people,routes,deliveries,actorId,
     setSaving(true);
     try{
       const result=await requestAccount(editor.kind==='create'?'POST':'PUT',payload);
-      setPassword('');setConfirmation('');setEditor(null);
+      setPassword('');setConfirmation('');setShowPassword(false);setEditor(null);
       if(result.reauthenticate){await db().auth.signOut({scope:'local'});return;}
       await onRefresh();
       notify(editor.kind==='create'?'Conta cadastrada com sucesso.':'Conta atualizada com sucesso.');
@@ -74,14 +76,26 @@ export default function AccountAdministration({people,routes,deliveries,actorId,
       const owned=routes.filter(r=>r.driver_id===person.id),stops=deliveries.filter(d=>owned.some(r=>r.id===d.route_id));
       return <tr key={person.id}><td><span className="driver-name"><span className="avatar">{person.name[0]}</span><strong>{person.name}{person.id===actorId?' (você)':''}</strong></span></td><td>{person.role==='manager'?'Gestor':'Motorista'}</td><td>{person.role==='driver'?owned.length:'—'}</td><td>{person.role==='driver'?stops.length+' / '+stops.filter(d=>d.status==='delivered').length:'—'}</td><td><span className={'status-pill '+(person.active?'delivered':'failed')}>{person.active?'Ativo':'Desativado'}</span></td><td><div className="account-row-actions"><button className="btn secondary small" disabled={locked} onClick={()=>void startEdit(person)}><Pencil size={14}/>{loadingId===person.id?'Carregando…':'Editar conta'}</button>{person.role==='driver'&&<button className="text-btn" disabled={locked} onClick={()=>void onToggle(person)}>{person.active?'Desativar acesso':'Reativar acesso'}</button>}</div></td></tr>;
     })}</tbody></table></div>}
-    {editor&&<Modal title={editor.kind==='create'?(editor.role==='manager'?'Cadastrar gestor':'Cadastrar motorista'):'Editar conta'} onClose={()=>{if(!saving){setEditor(null);setPassword('');setConfirmation('');}}}>
+    {editor&&<Modal title={editor.kind==='create'?(editor.role==='manager'?'Cadastrar gestor':'Cadastrar motorista'):'Editar conta'} onClose={()=>{if(!saving){setEditor(null);setPassword('');setConfirmation('');setShowPassword(false);}}}>
       <form onSubmit={submit}>
         {error&&<p role="alert" className="notice error">{error}</p>}
         <Field label="Perfil"><input readOnly value={(editor.kind==='create'?editor.role:editor.account.role)==='manager'?'Gestor':'Motorista'}/></Field>
         <Field label="Nome completo"><input name="name" required minLength={2} maxLength={150} defaultValue={editor.kind==='edit'?editor.account.name:''}/></Field>
         <Field label="E-mail de acesso"><input name="email" type="email" required maxLength={254} defaultValue={editor.kind==='edit'?editor.account.email:''}/></Field>
-        <Field label={editor.kind==='edit'?'Nova senha (opcional)':'Senha inicial'}><input name="password" type="password" autoComplete="new-password" required={editor.kind==='create'} minLength={12} maxLength={128} value={password} onChange={e=>setPassword(e.target.value)}/></Field>
-        <Field label="Confirmar senha"><input name="confirmation" type="password" autoComplete="new-password" required={editor.kind==='create'||!!password} minLength={12} maxLength={128} value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></Field>
+        {editingDriver && <div className="account-password-current">
+          <span className="account-password-label">Senha atual</span>
+          <div className="account-password-protected"><span aria-hidden="true">••••••••</span><Lock size={16} aria-hidden="true"/></div>
+          <small>Protegida pelo sistema. A senha original e seu comprimento não são consultáveis.</small>
+        </div>}
+        <div className="account-password-fields">
+          <Field label={editor.kind==='edit'?'Nova senha (opcional)':'Senha inicial'}><input name="password" type={editingDriver && showPassword?'text':'password'} autoComplete="new-password" required={editor.kind==='create'} minLength={12} maxLength={128} value={password} onChange={e=>setPassword(e.target.value)}/></Field>
+          {editingDriver && <button type="button" className="icon-btn account-password-toggle" aria-label={showPassword?'Ocultar nova senha':'Mostrar nova senha'} aria-pressed={showPassword} disabled={saving} onClick={()=>setShowPassword(value=>!value)}>{showPassword?<EyeOff size={18} aria-hidden="true"/>:<Eye size={18} aria-hidden="true"/>}</button>}
+        </div>
+        <Field label="Confirmar senha"><input name="confirmation" type={editingDriver && showPassword?'text':'password'} autoComplete="new-password" required={editor.kind==='create'||!!password} minLength={12} maxLength={128} value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></Field>
+        {editingDriver && (password || confirmation) && <div className="account-password-checks" aria-live="polite">
+          <span data-valid={password.length>=12}>{password.length>=12?<CheckCircle2 size={15} aria-hidden="true"/>:<Circle size={15} aria-hidden="true"/>}Mínimo de 12 caracteres {password.length>=12?'— atendido':'— pendente'}</span>
+          <span data-valid={!!password && password===confirmation}>{password && password===confirmation?<CheckCircle2 size={15} aria-hidden="true"/>:<Circle size={15} aria-hidden="true"/>}{password && password===confirmation?'As senhas coincidem':'As senhas ainda não coincidem'}</span>
+        </div>}
         <p className="muted">{editor.kind==='edit'?'Deixe a nova senha em branco para manter a atual. A senha existente não pode ser consultada.':'Use pelo menos 12 caracteres e entregue a senha por um canal seguro.'} {(editor.kind==='create'?editor.role:editor.account.role)==='manager'?' Gestores têm acesso administrativo à operação.':''}</p>
         <div className="actions"><ModalClose disabled={saving}>Cancelar</ModalClose><button className="btn primary" disabled={saving}>{saving?<Busy/>:'Salvar conta'}</button></div>
       </form>

@@ -33,7 +33,7 @@ test('API limita solicitações e só usa a chave de serviço após autorizaçã
       if (!sessionValid) return Response.json({ message: 'private-debug' }, { status: 401 });
       return Response.json({ id: '9fd2b31f-65b2-4d18-a62d-0c184daa7241' });
     }
-    if (url.pathname.endsWith('/is_manager')) return Response.json(allowed);
+    if (url.pathname.endsWith('/account_admin_allowed')) return Response.json(allowed);
     if (url.pathname.endsWith('/reserve_driver_admin_action')) return Response.json(quota);
     if (url.pathname.endsWith('/set_driver_active')) {
       assert.equal(headers.get('apikey'), settings.NEXT_PUBLIC_SUPABASE_ANON_KEY);
@@ -43,6 +43,8 @@ test('API limita solicitações e só usa a chave de serviço após autorizaçã
       assert.equal(headers.get('apikey'), settings.SUPABASE_SERVICE_ROLE_KEY);
       const body = JSON.parse(String(init?.body));
       assert.deepEqual(body.user_metadata, { name: 'Pessoa Teste' });
+      assert.equal(body.app_metadata.rotas_admin_action.action, 'create');
+      assert.equal(body.app_metadata.rotas_admin_action.role, 'driver');
       return Response.json({ id: '9fd2b31f-65b2-4d18-a62d-0c184daa7242' });
     }
     throw new Error('Chamada inesperada no teste local');

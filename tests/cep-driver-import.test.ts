@@ -151,3 +151,10 @@ test('cruza 50.000 registros das abas ROTA e MOTORISTAS',async()=>{
   assert.equal(parsed.routeRows.length,50000);
   assert.deepEqual(parsed.routeRows[49999].driverNames,['Ana Lima','Outra pessoa']);
 });
+
+test('exportação territorial neutraliza fórmulas após espaços e caracteres invisíveis',()=>{
+  for(const name of [' =2+2','\u200B=2+2','\t+2+2','＠SUM(A1)','\r-2+2']){
+    const rows=[{line:2,cep:'01001000',driverInput:name,driverId:'safe-id',driverName:name,errors:[]}];
+    assert.ok(cepDriverCsv(rows).includes('"\u0027'+name+'"'));
+  }
+});
