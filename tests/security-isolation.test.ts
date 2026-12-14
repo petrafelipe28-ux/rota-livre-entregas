@@ -52,6 +52,9 @@ test('hardening: isolamento de dois motoristas, documentos, MFA e sessões de re
       assert.ok(end>start);
       await pg.exec(rev.slice(start,end+'$function$;'.length));
     }
+    const accounts=await read('proposals/account_administration.sql');
+    await pg.exec(segment(accounts,'create table private.account_admin_audit','-- Apenas app_metadata'));
+    await pg.exec(await read('proposals/security_center_audit.sql'));
     await pg.query("insert into auth.users(id,email) values($1,'a@example.invalid'),($2,'b@example.invalid'),($3,'manager@example.invalid')",[a,b,manager]);
     await pg.query("update public.profiles set role='manager' where id=$1",[manager]);
     await pg.query("insert into auth.sessions values($1,$2,'aal1',clock_timestamp(),null),($3,$4,'aal1',clock_timestamp(),null),($5,$6,'aal1',clock_timestamp(),null)",[sa,a,sb,b,sm,manager]);
@@ -60,6 +63,7 @@ test('hardening: isolamento de dois motoristas, documentos, MFA e sessões de re
     await pg.query("insert into public.documents(delivery_id,object_path,kind,created_by) values($1,'test/a.xml','invoice',$3),($2,'test/b.xml','invoice',$3)",[da,db,manager]);
     await pg.query("insert into storage.objects(bucket_id,name) values('delivery-documents','test/a.xml'),('delivery-documents','test/b.xml')");
     await pg.query("insert into public.events(route_id,actor_id,kind) values($1,$2,'test_a'),($3,$4,'test_b')",[ra,a,rb,b]);
+    await pg.query("insert into private.account_admin_audit(actor_id,target_id,action,changed_fields) values($1,$2,'create',array['name','email','password']),($1,$3,'edit',array['email','unrecognized-field'])",[manager,a,b]);
     async function as<T extends Record<string,unknown>>(actor:string,sid:string,sql:string,values:unknown[]=[],method='password',aal='aal1'){
       await pg.exec('set role authenticated');
       try{
@@ -86,9 +90,23 @@ test('hardening: isolamento de dois motoristas, documentos, MFA e sessões de re
     assert.equal((await as(manager,sm,'select count(*)::int as n from public.routes'))[0].n,2);
     await pg.query("insert into auth.mfa_factors values($1,$2,'verified')",[randomUUID(),manager]);
     assert.deepEqual(await as(manager,sm,'select id from public.routes'),[]);
+    await assert.rejects(as(manager,sm,'select public.security_center_events(null,20)'),{code:'42501'});
+    await assert.rejects(as(a,sa,'select public.security_center_events(null,20)'),{code:'42501'});
     assert.deepEqual(await as(manager,sm,'select id from public.routes',[],'password','aal2'),[]);
     await pg.query("update auth.sessions set aal='aal2' where id=$1",[sm]);
     assert.equal((await as(manager,sm,'select count(*)::int as n from public.routes',[],'password','aal2'))[0].n,2);
+    type Page={items:{id:string;action:string;changed_fields:string[]}[];next_before:string|null};
+    const first=(await as<{page:Page}>(manager,sm,'select public.security_center_events(null,1) page',[],'password','aal2'))[0].page;
+    assert.equal(first.items.length,1);
+    assert.equal(first.items[0].action,'edit');
+    assert.deepEqual(first.items[0].changed_fields,['email']);
+    assert.equal(first.next_before,first.items[0].id);
+    const second=(await as<{page:Page}>(manager,sm,'select public.security_center_events($1,1) page',[first.next_before],'password','aal2'))[0].page;
+    assert.equal(second.items[0].action,'create');
+    assert.equal(second.next_before,null);
+    assert.deepEqual(second.items[0].changed_fields,['name','email','password']);
+    await assert.rejects(as(manager,sm,"select public.security_center_events('9999999999999999999',20)",[],'password','aal2'),{code:'22023'});
+    assert.equal((await pg.query<{allowed:boolean}>("select has_function_privilege('anon','public.security_center_events(text,integer)','EXECUTE') allowed")).rows[0].allowed,false);
     await pg.query("update auth.users set email='a-new@example.invalid',raw_app_meta_data=$2 where id=$1",[a,JSON.stringify({rotas_admin_action:{action:'edit',nonce:randomUUID()}})]);
     assert.deepEqual(await as(a,sa,'select id from public.deliveries'),[]);
     assert.deepEqual(await as(a,sa,'select name from storage.objects'),[]);
