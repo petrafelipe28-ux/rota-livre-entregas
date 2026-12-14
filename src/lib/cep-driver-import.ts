@@ -28,11 +28,14 @@ export function readRouteWorkbook(book: import('exceljs').Workbook): RouteWorkbo
     headerKey(driverHead.getCell(1).text)!=='rota' || headerKey(driverHead.getCell(2).text)!=='motorista' ||
     (driverHead.getCell(3).text.trim() && headerKey(driverHead.getCell(3).text)!=='motorista')) return null;
   const byRoute=new Map<string,string[]>();
+  let driverRows=0;
   driverSheet.eachRow((row,line)=>{
     if(line===1) return;
     if ([1,2,3].some(index=>row.getCell(index).formula)) throw new Error(`Fórmula não suportada na aba MOTORISTAS, linha ${line}.`);
     const route=routeLabel(row.getCell(1).text), names=[row.getCell(2).text,row.getCell(3).text].map(name=>name.trim().replace(/\s+/g,' ')).filter(Boolean);
     if (!route && !names.length) return;
+    if (++driverRows>50000) throw new Error('A aba MOTORISTAS deve ter no máximo 50.000 registros.');
+    if (route.length>150 || names.some(name=>name.length>150)) throw new Error(`Rota ou nome excede o limite de 150 caracteres na aba MOTORISTAS, linha ${line}.`);
     if (!route) throw new Error(`Rota ausente na aba MOTORISTAS, linha ${line}.`);
     const key=routeKey(route), existing=byRoute.get(key) ?? [];
     for(const name of names) if(!existing.some(item=>normalize(item)===normalize(name))) existing.push(name);
@@ -199,7 +202,7 @@ export function cepDriverErrorsCsv(rows:CepDriverReview[]) {
 
 function csvCell(value: string) {
   // Excel interprets leading =,+,-,@ as formulas: neutralize for exported CSV.
-  const safe = /^[=+\-@]/.test(value) ? "'" + value : value;
+  const safe = /^(?:[\s\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069]*[=+\-@＝＋－＠]|['\t\r\n])/u.test(value) ? "'" + value : value;
   return '"' + safe.replace(/"/g, '""') + '"';
 }
 
