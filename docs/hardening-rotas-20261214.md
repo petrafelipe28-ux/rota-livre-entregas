@@ -32,7 +32,7 @@ Catálogo anterior: 62 assinaturas públicas privilegiadas executáveis por auth
 ## Implantação segura (não executada)
 1. Backup criptografado atualizado, verificação de restauração e procedimento de recuperação aprovado.
 2. CI completo verde e homologação de login TOTP real (não só mocks). Confirmar os guards com sessões reais e recuperação.
-3. Revisar catálogo atual, hashes preflight e impacto em serviços existentes. Aplicar propostas na ordem: manager_mfa_hardening, session_revocation_hardening, com plano de rollback revisado. Não reaplicar SQL já instalado.
+3. Revisar catálogo atual, hashes preflight e impacto em serviços existentes. Aplicar propostas na ordem: manager_mfa_hardening, session_revocation_hardening, security_center_audit, com plano de rollback revisado. A terceira proposta é necessária para a consulta do histórico; a interface bloqueia nova inscrição MFA enquanto resumo ou histórico não estiverem disponíveis. Não reaplicar SQL já instalado.
 4. Coordenar publicação da interface e das migrations, testar gestores e motoristas autorizados. Não promover preview sem esses requisitos.
 5. Inscrever um gestor por vez, validar acesso AAL2 e recuperação segura antes de prosseguir com o outro. Não ativar exigência global até ambos estarem inscritos e existir autorização específica. A mudança de hierarquia não foi implementada.
 6. Só então validar domínio oficial e commit efetivamente publicado.
@@ -46,3 +46,11 @@ Não colocar conexão ou senha no comando. Usar TLS com verificação e ACL rest
 
 ## Dependências e próximos itens
 O audit anterior aponta cinco alertas moderados na cadeia ExcelJS/archiver/zip-stream/archiver-utils/glob. Não aplicar downgrade/override forçado incompatível; corrigir com versões suportadas e testar a ROTA.xlsx original. Ainda pendentes: varredura integral de segredos e análise estática, testes integrados com Auth real, estabilização comprovada do teste 390px, backup/restore real, recuperação MFA, política de retenção e resposta a incidentes, homologação logística e regularização do uso comercial da hospedagem. A Central de Segurança ainda não é um sistema completo de monitoramento de ameaças.
+
+## Complemento de continuidade — 14/12/2026
+
+- O commit `24c5554ad29967f1aaab0a45ebb9d335d32730bb` obteve sucesso nos checks `verify`, `secrets`, `static-analysis` e `dependency-audit`. Evidências: [CI de aplicação](https://github.com/petrafelipe28-ux/rota-livre-entregas/actions/runs/49372436727) e [CI de segurança](https://github.com/petrafelipe28-ux/rota-livre-entregas/actions/runs/49372436718). Esse resultado não comprova os checks de commits posteriores.
+- A Central de Segurança passou a incluir histórico paginado; a proposta `security_center_audit.sql` depende das duas propostas anteriores. Consultar a evidência de isolamento no commit acima.
+- A cobertura do workflow de segurança foi ampliada para todo PR destinado a `main` e pushes em `main`, sem filtro de caminhos. A varredura alcança o histórico Git disponível no runner, não arquivos locais não enviados.
+- Procedimentos de resposta a incidentes, recuperação MFA e proposta de retenção: [RESPOSTA-INCIDENTES-E-MFA.md](RESPOSTA-INCIDENTES-E-MFA.md). Retenção sugerida ainda exige aprovação; nenhuma exclusão automática foi instalada.
+- Nesta continuidade, backup/restauração não executados por instrução expressa. Isso não transforma o requisito de recuperação em aprovado. As propostas permanecem fora de produção, até aceite de homologação real e demais critérios de publicação.
