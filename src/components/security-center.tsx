@@ -69,8 +69,8 @@ export default function SecurityCenter({onRefresh}:{onRefresh:()=>Promise<void>}
   }
   useEffect(()=>{
     mounted.current=true;
-    void load().catch(()=>{if(mounted.current)setError('Não foi possível consultar a segurança da conta.');});
-    return ()=>{mounted.current=false;};
+    const timer=window.setTimeout(()=>{void load().catch(()=>{if(mounted.current)setError('Não foi possível consultar a segurança da conta.');});},0);
+    return ()=>{mounted.current=false;window.clearTimeout(timer);};
   },[]);
   async function run(action:()=>Promise<void>){
     if(pending.current)return;
