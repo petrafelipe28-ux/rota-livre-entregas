@@ -41,6 +41,7 @@ import Auth from './auth';
 import RoutePanel from './route-panel';
 import DeliveryOperations from './delivery-operations';
 import AccountAdministration from './account-administration';
+import SecurityCenter, { MfaChallenge } from './security-center';
 import DriverDepartureSummary from './first-departure-summary';
 import DeliveryDepartures from './delivery-departures';
 import DriverOperation, { DriverCards } from './driver-operation';
@@ -90,6 +91,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     [menu, setMenu] = useState(false);
   const [desktopMenu, setDesktopMenu] = useState(true);
   const [updatingData, setUpdatingData] = useState(false);
+  const [mfaRequired, setMfaRequired] = useState(false);
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   const [toast, setToast] = useState<{
     message: string;
@@ -114,6 +116,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
   const currentAuthId = useRef<string | null>(null);
   const initialPageAuthId = useRef<string | null>(null);
   const clearOperation = useCallback(() => {
+    setMfaRequired(false);
     setProfile(null);
     setRoutes([]);
     setDeliveries([]);
@@ -201,6 +204,19 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
         throw new Error(
           'Seu acesso foi desativado. Entre em contato com o gestor.',
         );
+      // Verify the assurance level before loading operational data for a manager.
+      if (!demo && p.role === 'manager') {
+        const aal = await db().auth.mfa.getAuthenticatorAssuranceLevel();
+        if (currentAuthId.current !== authUser.id) return;
+        if (aal.error || !aal.data) throw new Error('Não foi possível confirmar o nível de segurança da sessão.');
+        if (aal.data.nextLevel === 'aal2' && aal.data.currentLevel !== 'aal2') {
+          clearOperation();
+          setMfaRequired(true);
+          return;
+        }
+      }
+      if (currentAuthId.current !== authUser.id) return;
+      setMfaRequired(false);
       const [r, d, v, people, orders, waves] = await Promise.all([
         allRows<Route>('routes', 'planned_date'),
         allRows<Delivery>('deliveries', 'id'),
@@ -230,7 +246,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
     } finally {
       if (currentAuthId.current === authUser.id) setLoading(false);
     }
-  }, [authUser, clearOperation]);
+  }, [authUser, clearOperation, demo]);
   async function refreshData() {
     if (updatingData) return;
     setUpdatingData(true);
@@ -437,6 +453,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
       </div>
     );
   if (!authUser) return <Auth demo={demo} />;
+  if (mfaRequired && !demo) return <MfaChallenge onVerified={()=>{setLoading(true);setMfaRequired(false);void refresh();}} onLogout={()=>void logout()}/>;
   if (
     loading ||
     (profile && profile.id !== authUser.id) ||
@@ -1217,6 +1234,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           )}
           {page === 'settings' && (
             <div className="settings-grid">
+              {manager && !demo && <SecurityCenter key={profile.id} onRefresh={refresh}/>}
               <div className="panel settings-card">
                 <span className="avatar large-avatar">{profile.name[0]}</span>
                 <h2>{profile.name}</h2>
