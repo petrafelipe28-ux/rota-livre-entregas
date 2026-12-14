@@ -1,0 +1,102 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+
+// Database is disposable, and every identity and operational record is synthetic.
+// The production-pinned installers must not be run here: load the exact relevant
+// statements from their versioned source, over the real base RLS migrations.
+test('hardening: isolamento de dois motoristas, documentos, MFA e sessões de recuperação', async () => {
+  const pg = new PGlite();
+  const read = (path:string)=>readFile(new URL('../supabase/'+path,import.meta.url),'utf8');
+  const a=randomUUID(),b=randomUUID(),manager=randomUUID();
+  const sa=randomUUID(),sb=randomUUID(),sm=randomUUID(),fresh=randomUUID();
+  const ra=randomUUID(),rb=randomUUID(),da=randomUUID(),db=randomUUID();
+  try {
+    await pg.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+      create schema auth; create schema storage; create schema private;
+      alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+      alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+      create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}',raw_app_meta_data jsonb default '{}',encrypted_password text);
+      create table auth.sessions(id uuid primary key,user_id uuid not null,aal text not null,created_at timestamptz not null,not_after timestamptz);
+      create table auth.mfa_factors(id uuid primary key,user_id uuid not null,status text not null);
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+      create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb $$;
+      grant usage on schema public,auth,storage to authenticated,anon;
+      grant execute on function auth.uid(),auth.jwt() to authenticated,anon;
+      create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+      create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text);
+      alter table storage.objects enable row level security;
+      grant select on storage.objects to authenticated;`);
+    for (const file of ['202611160001_initial.sql','202611160002_storage.sql','202611160003_security.sql'])
+      await pg.exec(await read('migrations/'+file));
+    const mfa=await read('proposals/manager_mfa_hardening.sql');
+    const rev=await read('proposals/session_revocation_hardening.sql');
+    const segment=(sql:string,start:string,end:string)=>{
+      const i=sql.indexOf(start), j=sql.indexOf(end,i);
+      assert.ok(i>=0&&j>i,'Limites do SQL de teste');
+      return sql.slice(i,j);
+    };
+    await pg.exec(segment(mfa,'create table private.manager_mfa_policy','-- As duas exceções'));
+    await pg.exec(segment(rev,'create table private.account_session_cutoffs','-- Defesa em profundidade'));
+    for (const table of ['profiles','routes','deliveries','events','documents','vehicles']) {
+      const policy=rev.split('\n').find(line=>line.startsWith('create policy rotas_valid_session on public.'+table+' '));
+      assert.ok(policy,'Política ausente: '+table);
+      await pg.exec(policy);
+    }
+    for(const name of ['is_manager','can_access_route']){
+      const start=rev.indexOf('CREATE OR REPLACE FUNCTION public.'+name+'(');
+      assert.ok(start>=0);
+      const end=rev.indexOf('$function$;',rev.indexOf('AS $function$',start)+14);
+      assert.ok(end>start);
+      await pg.exec(rev.slice(start,end+'$function$;'.length));
+    }
+    await pg.query("insert into auth.users(id,email) values($1,'a@example.invalid'),($2,'b@example.invalid'),($3,'manager@example.invalid')",[a,b,manager]);
+    await pg.query("update public.profiles set role='manager' where id=$1",[manager]);
+    await pg.query("insert into auth.sessions values($1,$2,'aal1',clock_timestamp(),null),($3,$4,'aal1',clock_timestamp(),null),($5,$6,'aal1',clock_timestamp(),null)",[sa,a,sb,b,sm,manager]);
+    await pg.query("insert into public.routes(id,name,planned_date,driver_id,released) values($1,'Rota A',current_date,$2,true),($3,'Rota B',current_date,$4,true)",[ra,a,rb,b]);
+    await pg.query("insert into public.deliveries(id,route_id,position,customer,address,city,state,order_number) values($1,$2,1,'Cliente A','Rua fictícia A','São Paulo','SP','TEST-A'),($3,$4,1,'Cliente B','Rua fictícia B','São Paulo','SP','TEST-B')",[da,ra,db,rb]);
+    await pg.query("insert into public.documents(delivery_id,object_path,kind,created_by) values($1,'test/a.xml','invoice',$3),($2,'test/b.xml','invoice',$3)",[da,db,manager]);
+    await pg.query("insert into storage.objects(bucket_id,name) values('delivery-documents','test/a.xml'),('delivery-documents','test/b.xml')");
+    await pg.query("insert into public.events(route_id,actor_id,kind) values($1,$2,'test_a'),($3,$4,'test_b')",[ra,a,rb,b]);
+    async function as<T extends Record<string,unknown>>(actor:string,sid:string,sql:string,values:unknown[]=[],method='password',aal='aal1'){
+      await pg.exec('set role authenticated');
+      try{
+        await pg.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",[actor,JSON.stringify({sub:actor,session_id:sid,aal,amr:[{method}]})]);
+        return (await pg.query<T>(sql,values)).rows;
+      }finally{await pg.exec('reset role');}
+    }
+    for(const [actor,sid,route,delivery,key] of [[a,sa,ra,da,'test/a.xml'],[b,sb,rb,db,'test/b.xml']]){
+      assert.deepEqual(await as(actor,sid,'select id from public.routes'),[{id:route}]);
+      assert.deepEqual(await as(actor,sid,'select id from public.deliveries'),[{id:delivery}]);
+      assert.deepEqual(await as(actor,sid,'select route_id from public.events'),[{route_id:route}]);
+      assert.deepEqual(await as(actor,sid,'select object_path from public.documents'),[{object_path:key}]);
+      assert.deepEqual(await as(actor,sid,'select name from storage.objects'),[{name:key}]);
+      assert.deepEqual(await as(actor,sid,'select id from public.profiles'),[{id:actor}]);
+    }
+    await assert.rejects(as(a,sa,'select public.start_route($1,1)',[rb]),{code:'42501'});
+    await assert.rejects(as(a,sa,'select public.reorder_deliveries($1,1,$2::uuid[])',[rb,[db]]),{code:'42501'});
+    await assert.rejects(as(a,sa,"select public.set_delivery_status($1,1,'delivered','',null)",[db]),{code:'42501'});
+    assert.equal((await as(a,sa,'select public.start_route($1,1) as version',[ra]))[0].version,2);
+    assert.deepEqual(await as(b,sb,'select state from public.routes'),[{state:'planned'}]);
+    assert.deepEqual(await as(a,sa,'select id from public.routes',[],'recovery'),[]);
+    await assert.rejects(as(a,sa,'select public.reorder_deliveries($1,2,$2::uuid[])',[ra,[da]],'recovery'),{code:'42501'});
+    assert.deepEqual(await as(a,randomUUID(),'select id from public.routes'),[]);
+    assert.equal((await as(manager,sm,'select count(*)::int as n from public.routes'))[0].n,2);
+    await pg.query("insert into auth.mfa_factors values($1,$2,'verified')",[randomUUID(),manager]);
+    assert.deepEqual(await as(manager,sm,'select id from public.routes'),[]);
+    assert.deepEqual(await as(manager,sm,'select id from public.routes',[],'password','aal2'),[]);
+    await pg.query("update auth.sessions set aal='aal2' where id=$1",[sm]);
+    assert.equal((await as(manager,sm,'select count(*)::int as n from public.routes',[],'password','aal2'))[0].n,2);
+    await pg.query("update auth.users set email='a-new@example.invalid',raw_app_meta_data=$2 where id=$1",[a,JSON.stringify({rotas_admin_action:{action:'edit',nonce:randomUUID()}})]);
+    assert.deepEqual(await as(a,sa,'select id from public.deliveries'),[]);
+    assert.deepEqual(await as(a,sa,'select name from storage.objects'),[]);
+    await pg.query("insert into auth.sessions values($1,$2,'aal1',clock_timestamp(),null)",[fresh,a]);
+    assert.deepEqual(await as(a,fresh,'select id from public.deliveries'),[{id:da}]);
+    await pg.query("update public.profiles set active=false where id=$1",[a]);
+    await pg.query("update public.profiles set active=true where id=$1",[a]);
+    assert.deepEqual(await as(a,fresh,'select id from public.deliveries'),[]);
+    assert.deepEqual(await as(b,sb,'select id from public.deliveries'),[{id:db}]);
+  }finally{await pg.close();}
+});
