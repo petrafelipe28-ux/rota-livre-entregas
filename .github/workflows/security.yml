@@ -8,6 +8,7 @@ on:
       - 'supabase/**'
       - 'package*.json'
       - '.semgrep.yml'
+      - '.gitleaksignore'
       - '.github/workflows/security.yml'
 permissions:
   contents: read
@@ -70,34 +71,4 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm audit --audit-level=high
-  dependency-candidate:
-    # Avaliação temporária: não altera arquivos versionados nem faz push.
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: 24
-      - run: npm pkg set 'overrides.archiver-utils.glob=14.0.9' 'overrides.exceljs.unzipper=0.12.5'
-      - run: npm install --package-lock-only --ignore-scripts --no-audit
-      - name: Gerar delta verificável do lockfile
-        run: |
-          node --input-type=module <<'JS'
-          import {execFileSync} from 'node:child_process';
-          import {readFileSync} from 'node:fs';
-          const before=JSON.parse(execFileSync('git',['show','HEAD:package-lock.json'],{encoding:'utf8'}));
-          const after=JSON.parse(readFileSync('package-lock.json','utf8'));
-          const removed=Object.keys(before.packages).filter(k=>!(k in after.packages));
-          const updated=Object.fromEntries(Object.entries(after.packages).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(before.packages[k])));
-          console.log('ROTAS_LOCK_DELTA '+JSON.stringify({removed,updated}));
-          JS
-      - run: npm ci
       - run: npm audit --audit-level=moderate
-      - name: Compatibilidade do ZIP e das planilhas
-        run: |
-          node --input-type=commonjs -e "const fs=require('node:fs'); const assert=require('node:assert/strict'); const {createRequire}=require('node:module'); const a=require('archiver-utils'); assert.deepEqual(a.file.expand({cwd:process.cwd()},['package.json']),['package.json']); const zipRequire=createRequire(require.resolve('zip-stream')); assert.deepEqual(zipRequire('archiver-utils').file.expand({cwd:process.cwd()},['package.json']),['package.json']); assert.ok(fs.existsSync('package-lock.json'));"
-          npm test
