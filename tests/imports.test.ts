@@ -6,6 +6,7 @@ import {
   previewRows,
   suggestMapping,
   importFields,
+  deliveryImportFields,
 } from '../src/lib/imports';
 import { Workbook } from 'exceljs';
 import { spreadsheetValues } from '../src/lib/spreadsheet-values';
@@ -216,4 +217,16 @@ test('limites e formatos proibidos', async () => {
     /1.000/,
   );
   assert.equal(Object.keys(importFields).length, 22);
+});
+
+
+test('formulário simplificado mostra os campos operacionais sem exigir dados fiscais', () => {
+  assert.deepEqual(Object.keys(deliveryImportFields), [
+    'delivery_reference', 'order_number', 'customer', 'address', 'postal_code',
+    'city', 'state', 'phone', 'driver', 'route', 'scheduled_date',
+  ]);
+  for (const excluded of ['invoice_number','invoice_series','nfe_key','invoice_amount',
+    'district','weight','volumes','lat','lng','notes']) {
+    assert.equal(Object.hasOwn(deliveryImportFields, excluded), false, excluded);
+  }
 });

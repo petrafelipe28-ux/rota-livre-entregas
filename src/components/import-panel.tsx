@@ -13,7 +13,7 @@ import {
   parseFile,
   suggestMapping,
   previewRows,
-  importFields,
+  deliveryImportFields,
   cepIssue,
   type RawRow,
   type OriginalDeliverySource,
@@ -22,11 +22,19 @@ import {
 } from '@/lib/imports';
 import { db, rpc } from '@/lib/supabase';
 import { isDemo } from '@/lib/demo';
-import { displayBrl } from '@/lib/delivery-display';
 import { downloadDeliveryFile } from '@/lib/delivery-export';
 import type { Route, Profile } from '@/lib/types';
 import { Field as FormField, Busy, Empty, Modal } from './ui';
 import CepDriverImport from './cep-driver-import';
+// O PostgreSQL exige data-base para análise. Se vazia, usa hoje em São Paulo.
+function todayInSaoPaulo() {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${value('year')}-${value('month')}-${value('day')}`;
+}
+
 function FullImportPanel({
   routes,
   drivers,
@@ -65,24 +73,16 @@ function FullImportPanel({
     setSuccess('');
     setBusy(true);
     try {
-      if (files.length > 100)
-        throw new Error('No máximo 100 arquivos por lote.');
+      if (files.length !== 1 || !/\.(csv|xlsx)$/i.test(files[0].name))
+        throw new Error('Selecione uma única planilha CSV ou Excel (.xlsx).');
       if (files.reduce((total, file) => total + file.size, 0) > 5 * 1024 * 1024)
         throw new Error('Os arquivos do lote podem ter até 5 MiB no total.');
-      if (
-        files.length > 1 &&
-        files.some((f) => !f.name.toLowerCase().endsWith('.xml'))
-      )
-        throw new Error(
-          'O envio em lote é exclusivo para XML. Envie uma planilha por vez.',
-        );
       const rows: RawRow[] = [];
       const sources: OriginalDeliverySource[] = [];
       for (const file of files) {
-        let xml = '';
-        const parsed = await parseFile(file, (contents) => { xml = contents; });
+        const parsed = await parseFile(file);
         rows.push(...parsed);
-        sources.push(...parsed.map((fields) => xml ? { fields, xml } : { fields }));
+        sources.push(...parsed.map((fields) => ({ fields })));
         if (rows.length > 1000)
           throw new Error('Limite total de 1.000 entregas.');
       }
@@ -117,8 +117,8 @@ function FullImportPanel({
     setBusy(true);
     setError('');
     try {
-      if (automatic ? !fallbackDate : !selectedRoute)
-        throw new Error(automatic ? 'Informe a data para os registros sem previsão.' : 'Selecione a rota de destino.');
+      if (!automatic && !selectedRoute)
+        throw new Error('Selecione a rota de destino.');
       // Busca só identificadores fiscais necessários à conferência de duplicidade.
       const saved: NonNullable<Parameters<typeof previewRows>[2]> = [];
       for (let start = 0; ; start += 1000) {
@@ -142,7 +142,7 @@ function FullImportPanel({
   }
   async function confirm() {
     if (
-      (automatic ? !fallbackDate : !selectedRoute) ||
+      (!automatic && !selectedRoute) ||
       blockers ||
       !preview.length
     )
@@ -152,7 +152,7 @@ function FullImportPanel({
     try {
       if (automatic) {
         const id = await rpc('prepare_distribution', {
-          p_date: fallbackDate,
+          p_date: fallbackDate || todayInSaoPaulo(),
           p_rows: preview.map((item, index) => ({ row: item.row, source: original[index] })),
         }) as string;
         setRaw([]);
@@ -192,9 +192,9 @@ function FullImportPanel({
       const { default: Excel } = await import('exceljs');
       const book = new Excel.Workbook();
       const sheet = book.addWorksheet('Entregas');
-      const textColumns = new Set(['delivery_reference', 'order_number', 'invoice_number', 'invoice_series', 'nfe_key', 'postal_code', 'phone', 'scheduled_date']);
-      sheet.columns = Object.entries(importFields).map(([key, header]) => ({
-        header, width: key === 'nfe_key' ? 48 : Math.max(15, header.length + 2),
+      const textColumns = new Set(['delivery_reference', 'order_number', 'postal_code', 'phone', 'scheduled_date']);
+      sheet.columns = Object.entries(deliveryImportFields).map(([key, header]) => ({
+        header, width: Math.max(15, header.length + 2),
         style: textColumns.has(key) ? { numFmt: '@' } : {},
       }));
       sheet.getRow(1).font = { bold: true };
@@ -257,8 +257,7 @@ function FullImportPanel({
             <label className="upload-zone">
               <input
                 type="file"
-                accept=".csv,.xlsx,.xml"
-                multiple
+                accept=".csv,.xlsx"
                 disabled={busy}
                 onChange={(e) => {
                   void load(Array.from(e.target.files ?? []));
@@ -269,12 +268,12 @@ function FullImportPanel({
                 <Upload size={28} />
               </span>
               <h3>Suas entregas começam aqui</h3>
-              <p>Selecione uma planilha ou envie XMLs de NF-e em lote</p>
+              <p>Selecione uma planilha com pedidos, CEPs e dados de entrega.</p>
               <span className="btn primary">
                 Selecionar arquivos <ArrowRight size={17} />
               </span>
               <small>
-                CSV em UTF-8, primeira aba do XLSX ou XML de NF-e · até 1.000 entregas e 5 MiB por lote
+                CSV em UTF-8 ou primeira aba do Excel · até 1.000 linhas e 5 MiB por arquivo
               </small>
             </label>
             <div className="privacy-note">
@@ -305,9 +304,10 @@ function FullImportPanel({
             )}
             {automatic ? (
               <>
-                <FormField label="Data para entregas sem previsão">
-                  <input type="date" required value={fallbackDate} onChange={(event) => setFallbackDate(event.target.value)} />
+                <FormField label="Data-base do lote (opcional)">
+                  <input type="date" value={fallbackDate} onChange={(event) => setFallbackDate(event.target.value)} />
                 </FormField>
+                <p className="muted">Se deixar vazio, a data-base será hoje em São Paulo. O lote ainda precisa de revisão antes de gerar rotas.</p>
                 <p className="muted">As regras de cobertura serão avaliadas no Supabase. Motorista ou rota informados na planilha ficam no registro de origem para consulta.</p>
               </>
             ) : <FormField label="Rota de destino">
@@ -332,31 +332,11 @@ function FullImportPanel({
                 'Na importação manual, use um arquivo por destino. Os campos de atribuição serão conferidos.'}
             </p>
             <p className="muted">
-              Se um pedido ou uma nota for dividido em várias entregas, informe
-              a referência única de cada entrega. Use a mesma referência ao
-              reenviar uma entrega.
+              Se um pedido corresponder a várias entregas, use uma referência
+              única para cada uma. Esse campo é opcional para a conferência.
             </p>
-            {fileNames.every((name) => name.toLowerCase().endsWith('.xml')) && (
-              <details>
-                <summary>Informar referências para entregas em XML</summary>
-                {fileNames.map((name, index) => (
-                  <FormField key={index} label={`Referência · ${name}`}>
-                    <input
-                      value={raw[index].delivery_reference ?? ''}
-                      maxLength={100}
-                      onChange={(event) => {
-                        const reference = event.target.value;
-                        setRaw((rows) => rows.map((row, i) => i === index
-                          ? { ...row, delivery_reference: reference }
-                          : row));
-                      }}
-                    />
-                  </FormField>
-                ))}
-              </details>
-            )}
             <div className="mapping-grid">
-                  {Object.entries(importFields).map(([key, label]) => (
+                  {Object.entries(deliveryImportFields).map(([key, label]) => (
                 <FormField key={key} label={label}>
                   <select
                     value={mapping[key as Field] ?? ''}
@@ -382,7 +362,7 @@ function FullImportPanel({
               </button>
               <button
                 className="btn primary"
-                disabled={busy || (automatic ? !fallbackDate : !routeId)}
+                disabled={busy || (!automatic && !routeId)}
                 onClick={validate}
               >
                 {busy ? (
@@ -410,7 +390,7 @@ function FullImportPanel({
               <span>{preview.length} endereços para conferir</span>
             </div>
             <p className="muted">
-              Corrija os registros na tabela. O banco verifica duplicidades novamente.
+              A conferência aceita campos em branco. Para gravar entregas operacionais, cliente, endereço, cidade, UF e pedido ainda devem ser válidos. O banco verifica duplicidades novamente.
               {automatic && ' CEPs inválidos podem seguir para Pendências e precisam de conferência antes da aprovação.'}
             </p>
             <div className="table-wrap">
@@ -430,30 +410,24 @@ function FullImportPanel({
                       <td>
                         <strong>{p.row.customer || 'Sem cliente'}</strong>
                         <small>
-                          Pedido {p.row.order_number || '—'} · NF{' '}
-                          {p.row.invoice_number || '—'}
+                          Pedido {p.row.order_number || '—'}
                         </small>
                         {p.row.delivery_reference && <small>{p.row.delivery_reference}</small>}
-                        <small>Valor da NF · {displayBrl(p.row.invoice_amount)}</small>
-                        <small>Valor do pedido · {displayBrl(p.row.order_amount)}</small>
+
                       </td>
                       <td>
                         {p.row.address}
                         <small>
-                          {p.row.district && `${p.row.district} · `}{p.row.city}/{p.row.state} · {p.row.postal_code}
+                          {p.row.city}/{p.row.state} · {p.row.postal_code}
                         </small>
                       </td>
                       <td>
                         {p.errors.map((x) => (
                           <small className="text-error" key={x}>
-                            {x}
+                            {x === 'Informe pedido, nota fiscal ou chave NF-e' ? 'Informe o pedido antes de gravar como entrega operacional.' : x}
                           </small>
                         ))}
-                        {p.warnings.map((x) => (
-                          <small className="text-warning" key={x}>
-                            {x}
-                          </small>
-                        ))}
+
                         <button className="text-btn" onClick={() => setEditing(p.line - 2)}>
                           Corrigir linha {p.line}
                         </button>
@@ -500,7 +474,7 @@ function FullImportPanel({
             setEditing(null);
           }}>
             <div className="form-grid">
-              {(Object.entries(importFields) as [Field, string][]).map(([field, label]) => (
+              {(Object.entries(deliveryImportFields) as [Field, string][]).map(([field, label]) => (
                 <FormField key={field} label={label}>
                   <input name={field} maxLength={2000} defaultValue={
                     edits[editing]?.[field] ?? raw[editing]?.[mapping[field]] ??
@@ -523,10 +497,9 @@ function FullImportPanel({
         </div>
         <div>
           <CheckCircle2 size={23} />
-          <h3>NF-e com conferência</h3>
+          <h3>Importação simplificada</h3>
           <p>
-            Prioriza o endereço específico de entrega e sinaliza informações
-            ausentes.
+            Sem campos fiscais, coordenadas, peso ou volumes no formulário.
           </p>
         </div>
         <div>

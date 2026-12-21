@@ -28,6 +28,20 @@ export const importFields = {
   notes: 'Observações',
 };
 export type Field = keyof typeof importFields;
+/** Campos logísticos do formulário; o contrato fiscal legado permanece intacto. */
+export const deliveryImportFields = {
+  delivery_reference: importFields.delivery_reference,
+  order_number: importFields.order_number,
+  customer: importFields.customer,
+  address: importFields.address,
+  postal_code: importFields.postal_code,
+  city: importFields.city,
+  state: importFields.state,
+  phone: importFields.phone,
+  driver: importFields.driver,
+  route: importFields.route,
+  scheduled_date: importFields.scheduled_date,
+} satisfies Partial<Record<Field, string>>;
 export const cepIssue = 'CEP deve conter 8 dígitos';
 export type RawRow = Record<string, string>;
 export type OriginalDeliverySource = { fields: RawRow; xml?: string };

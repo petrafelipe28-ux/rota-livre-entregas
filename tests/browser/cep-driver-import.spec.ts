@@ -88,6 +88,15 @@ test('gestor confere planilha com somente CEP e motorista e exporta sem gravar e
 
   await page.getByRole('button', { name: 'Importação completa de entregas' }).click();
   await expect(page.getByRole('heading', { name: 'Do arquivo para a sua operação' })).toBeVisible();
+  await page.locator('.import-page input[type="file"]').setInputFiles({
+    name: 'pedido-cep-rota.csv', mimeType: 'text/csv',
+    buffer: Buffer.from(['PEDIDO;CEP;ROTA','123;07010-001;1',''].join(String.fromCharCode(10)), 'utf8'),
+  });
+  await expect(page.getByLabel('Nota fiscal')).toHaveCount(0);
+  await expect(page.getByLabel('Latitude')).toHaveCount(0);
+  await expect(page.getByLabel('Bairro')).toHaveCount(0);
+  await expect(page.getByLabel('Peso (kg)')).toHaveCount(0);
+  await expect(page.getByLabel('Pedido')).toBeVisible();
 });
 
 test('CEP perdido pelo Excel impede a exportação da lista', async ({ page }) => {
