@@ -96,7 +96,7 @@ test('gestor confere planilha com somente CEP e motorista e exporta sem gravar e
   await expect(page.getByLabel('Latitude')).toHaveCount(0);
   await expect(page.getByLabel('Bairro')).toHaveCount(0);
   await expect(page.getByLabel('Peso (kg)')).toHaveCount(0);
-  await expect(page.getByLabel('Pedido')).toBeVisible();
+  await expect(page.locator('.mapping-grid').getByText('Pedido', { exact: true })).toBeVisible();
 });
 
 test('CEP perdido pelo Excel impede a exportação da lista', async ({ page }) => {
