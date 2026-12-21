@@ -165,6 +165,8 @@ export function previewRows(
       const key = mapping[k];
       return (corrections[i]?.[k] ?? (key && Object.hasOwn(source, key) ? source[key] : '')).trim();
     };
+    const postalSource = get('postal_code');
+    const embeddedCep = postalSource.match(/^\s*(\d{5}-?\d{3})(?!\d)/)?.[1];
     const row: ImportRow = {
       delivery_reference: get('delivery_reference') || source.delivery_reference?.trim() || '',
       order_number: get('order_number'),
@@ -174,9 +176,9 @@ export function previewRows(
       order_amount: money(get('order_amount')),
       nfe_key: get('nfe_key').replace(/\s/g, ''),
       customer: get('customer'),
-      address: get('address'),
+      address: get('address') || (embeddedCep && postalSource.trim() !== embeddedCep ? postalSource : ''),
       district: get('district'),
-      postal_code: normalizedCep(get('postal_code')) ?? get('postal_code'),
+      postal_code: normalizedCep(embeddedCep ?? postalSource) ?? postalSource,
       city: get('city'),
       state: get('state').toUpperCase(),
       volumes: numeric(get('volumes')),
@@ -241,7 +243,7 @@ export function previewRows(
       'TO',
     ];
     if (!states.includes(row.state)) errors.push('UF inválida');
-    if (!normalizedCep(get('postal_code')))
+    if (!normalizedCep(row.postal_code))
       errors.push(cepIssue);
     if (!row.order_number && !row.invoice_number && !row.nfe_key)
       errors.push('Informe pedido, nota fiscal ou chave NF-e');
