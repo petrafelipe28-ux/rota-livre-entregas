@@ -35,6 +35,15 @@ function todayInSaoPaulo() {
   return `${value('year')}-${value('month')}-${value('day')}`;
 }
 
+const bdFields = {
+  order_number: 'PEDIDO',
+  customer: 'NOME',
+  order_amount: 'VALOR',
+  postal_code: 'CEP',
+  route: 'ROTA',
+  scheduled_date: 'DATA DE CAPTAÇÃO',
+} satisfies Partial<Record<Field, string>>;
+
 function FullImportPanel({
   routes,
   drivers,
@@ -90,7 +99,8 @@ function FullImportPanel({
       setRaw(rows);
       setOriginal(sources);
       setEdits({});
-      setMapping(suggestMapping(Object.keys(rows[0])));
+      const suggested = suggestMapping(Object.keys(rows[0]));
+      setMapping(suggested);
       setFileNames(files.map((f) => f.name));
       setStep(2);
       setPreview([]);
@@ -191,9 +201,9 @@ function FullImportPanel({
     try {
       const { default: Excel } = await import('exceljs');
       const book = new Excel.Workbook();
-      const sheet = book.addWorksheet('Entregas');
+      const sheet = book.addWorksheet('B.D');
       const textColumns = new Set(['delivery_reference', 'order_number', 'postal_code', 'phone', 'scheduled_date']);
-      sheet.columns = Object.entries(deliveryImportFields).map(([key, header]) => ({
+      sheet.columns = Object.entries(bdFields).map(([key, header]) => ({
         header, width: Math.max(15, header.length + 2),
         style: textColumns.has(key) ? { numFmt: '@' } : {},
       }));
@@ -332,11 +342,10 @@ function FullImportPanel({
                 'Na importação manual, use um arquivo por destino. Os campos de atribuição serão conferidos.'}
             </p>
             <p className="muted">
-              Se um pedido corresponder a várias entregas, use uma referência
-              única para cada uma. Esse campo é opcional para a conferência.
+              Confira as seis colunas da planilha B.D. Dados adicionais podem ser corrigidos na conferência.
             </p>
             <div className="mapping-grid">
-                  {Object.entries(deliveryImportFields).map(([key, label]) => (
+                  {Object.entries(bdFields).map(([key, label]) => (
                 <FormField key={key} label={label}>
                   <select
                     value={mapping[key as Field] ?? ''}
