@@ -536,18 +536,18 @@ export default function ImportPanel(props: Parameters<typeof FullImportPanel>[0]
         </button>
         <button type="button" className={!simple ? 'btn primary' : 'btn secondary'}
           aria-pressed={!simple} onClick={() => setSimple(false)}>
-          Importação completa de entregas
+          Importar entregas
         </button>
       </div>
       {simple ? <CepDriverImport drivers={props.drivers} /> : <>
         <div className="actions" role="group" aria-label="Modelo da planilha de pedidos">
           <button type="button" className={completeMode === 'bd' ? 'btn primary' : 'btn secondary'}
             aria-pressed={completeMode === 'bd'} onClick={() => setCompleteMode('bd')}>
-            Modelo B.D · Planilhas salvas
+            Modelo B.D
           </button>
           <button type="button" className={completeMode === 'other' ? 'btn primary' : 'btn secondary'}
             aria-pressed={completeMode === 'other'} onClick={() => setCompleteMode('other')}>
-            Outros modelos de entregas
+            Outros modelos de entrega
           </button>
         </div>
         {completeMode === 'bd' ? <BdWorkbookImport /> : <FullImportPanel {...props} />}
