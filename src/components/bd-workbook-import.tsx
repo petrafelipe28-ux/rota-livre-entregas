@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Trash2, Upload } from 'lucide-react';
 import { bdHeaders, isBdWorkbook, parseBdWorkbook, type BdWorkbookRow } from '@/lib/bd-workbook';
 import { parseFile } from '@/lib/imports';
@@ -40,11 +40,6 @@ export default function BdWorkbookImport() {
     if (listError) throw new Error('Não foi possível consultar as planilhas salvas. Verifique sua sessão de gestor e a migration.');
     setItems((data ?? []) as SavedWorkbook[]);
   }, []);
-
-  useEffect(() => {
-    if (isDemo()) return;
-    void reload().catch((e: unknown) => setError((e as Error).message));
-  }, [reload]);
 
   async function loadFile(file?: File) {
     if (!file) return;
