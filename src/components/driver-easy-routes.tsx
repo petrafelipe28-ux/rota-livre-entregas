@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ChevronRight, Map, Pencil, RefreshCw, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronRight, Pencil, RefreshCw } from 'lucide-react';
 import type { Delivery, Profile, Route } from '@/lib/types';
 import { departureLabel } from '@/lib/delivery-departures';
 import { displayPlannedDate } from '@/lib/delivery-display';
@@ -14,12 +14,11 @@ type Props = {
   routes: Route[];
   deliveries: Delivery[];
   onRefresh: () => Promise<void>;
-  onOpenMap: (key: string) => void;
   departures: {id:string;driver_id:string;planned_date:string;number:number}[];
 };
 const PAGE_SIZE = 6;
 const money = (n: number | null | undefined) => n == null ? 0 : Math.round(Number(n)*100);
-export default function DriverEasyRoutes({profile,routes,deliveries,onRefresh,onOpenMap,departures}:Props) {
+export default function DriverEasyRoutes({profile,routes,deliveries,onRefresh,departures}:Props) {
   const [expanded,setExpanded] = useState(false);
   const [routeId,setRouteId] = useState('');
   const [page,setPage] = useState(0);
