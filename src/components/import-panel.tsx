@@ -28,12 +28,14 @@ import { Field as FormField, Busy, Empty, Modal } from './ui';
 import CepDriverImport from './cep-driver-import';
 import BdWorkbookImport from './bd-workbook-import';
 // O PostgreSQL exige data-base para análise. Se vazia, usa hoje em São Paulo.
-function todayInSaoPaulo() {
+// Previsão operacional: dois dias após a data local de São Paulo; editável pelo gestor.
+function defaultDeliveryDate() {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
   }).formatToParts(new Date());
   const value = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
-  return `${value('year')}-${value('month')}-${value('day')}`;
+  const utc = new Date(Date.UTC(Number(value('year')), Number(value('month')) - 1, Number(value('day')) + 2));
+  return utc.toISOString().slice(0, 10);
 }
 
 function FullImportPanel({
@@ -58,7 +60,7 @@ function FullImportPanel({
   const [editing, setEditing] = useState<number | null>(null);
   const [templateBusy, setTemplateBusy] = useState(false);
   const [mode, setMode] = useState<'manual' | 'automatic'>(() => isDemo() ? 'manual' : 'automatic');
-  const [fallbackDate, setFallbackDate] = useState('');
+  const [fallbackDate, setFallbackDate] = useState(defaultDeliveryDate);
   const [routeId, setRouteId] = useState(''),
     [fileNames, setFileNames] = useState<string[]>([]),
     [step, setStep] = useState(1),
@@ -153,7 +155,7 @@ function FullImportPanel({
     try {
       if (automatic) {
         const id = await rpc('prepare_distribution', {
-          p_date: fallbackDate || todayInSaoPaulo(),
+          p_date: fallbackDate || defaultDeliveryDate(),
           p_rows: preview.map((item, index) => ({ row: item.row, source: original[index] })),
         }) as string;
         setRaw([]);
@@ -305,10 +307,10 @@ function FullImportPanel({
             )}
             {automatic ? (
               <>
-                <FormField label="Data-base do lote (opcional)">
+                <FormField label="Previsão de entrega (editável)">
                   <input type="date" value={fallbackDate} onChange={(event) => setFallbackDate(event.target.value)} />
                 </FormField>
-                <p className="muted">Se deixar vazio, a data-base será hoje em São Paulo. O lote ainda precisa de revisão antes de gerar rotas.</p>
+                <p className="muted">Previsão padrão de dois dias a partir de hoje, no horário de São Paulo. Você pode alterar a data antes de enviar o lote para revisão.</p>
                 <p className="muted">As regras de cobertura serão avaliadas no Supabase. Motorista ou rota informados na planilha ficam no registro de origem para consulta.</p>
               </>
             ) : <FormField label="Rota de destino">
@@ -534,18 +536,18 @@ export default function ImportPanel(props: Parameters<typeof FullImportPanel>[0]
         </button>
         <button type="button" className={!simple ? 'btn primary' : 'btn secondary'}
           aria-pressed={!simple} onClick={() => setSimple(false)}>
-          Importação completa de entregas
+          Importar entregas
         </button>
       </div>
       {simple ? <CepDriverImport drivers={props.drivers} /> : <>
         <div className="actions" role="group" aria-label="Modelo da planilha de pedidos">
           <button type="button" className={completeMode === 'bd' ? 'btn primary' : 'btn secondary'}
             aria-pressed={completeMode === 'bd'} onClick={() => setCompleteMode('bd')}>
-            Modelo B.D · Planilhas salvas
+            Modelo B.D
           </button>
           <button type="button" className={completeMode === 'other' ? 'btn primary' : 'btn secondary'}
             aria-pressed={completeMode === 'other'} onClick={() => setCompleteMode('other')}>
-            Outros modelos de entregas
+            Outros modelos de entrega
           </button>
         </div>
         {completeMode === 'bd' ? <BdWorkbookImport /> : <FullImportPanel {...props} />}

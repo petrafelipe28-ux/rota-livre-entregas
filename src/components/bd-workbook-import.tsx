@@ -30,6 +30,25 @@ export default function BdWorkbookImport() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [removeTarget, setRemoveTarget] = useState<SavedWorkbook | null>(null);
+  const [routing, setRouting] = useState<{
+    territorial_active: boolean;
+    total: number;
+    matched: number;
+    pending: number;
+    items: Array<{line:number;status:string;driver_id:string|null;driver_name:string|null}>;
+  } | null>(null);
+  const routingByLine = new Map((routing?.items ?? []).map(item => [item.line, item]));
+  const routingLabels: Record<string,string> = {
+    matched:'Motorista encontrado',
+    cep_not_found:'CEP fora da base',
+    route_mismatch:'Rota divergente',
+    risk:'CEP com risco',
+    driver_pending:'Motorista não definido',
+    driver_ambiguous:'Mais de um motorista',
+    driver_inactive:'Motorista inativo ou inválido',
+    no_territorial_base:'Base territorial não encontrada',
+  };
+
 
   const reload = useCallback(async () => {
     if (isDemo()) return;
@@ -95,8 +114,24 @@ export default function BdWorkbookImport() {
         .select('rows').eq('id', item.id).is('removed_at', null).single();
       if (readError || !data || !Array.isArray(data.rows)) throw new Error('Não foi possível ler o rascunho.');
       setSelectedRows(data.rows as BdWorkbookRow[]);
+      setRouting(null);
       setSelected(item);
       setPage(1);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function checkRouting() {
+    if (!selected || isDemo()) return;
+    setWorking(true);
+    setError('');
+    try {
+      const data = await rpc('preview_delivery_workbook_routing', { p_workbook: selected.id });
+      setRouting(data as NonNullable<typeof routing>);
+      setMessage('Conferência concluída. Nenhuma entrega foi criada ou liberada.');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -115,6 +150,7 @@ export default function BdWorkbookImport() {
       if (selected?.id === target.id) {
         setSelected(null);
         setSelectedRows([]);
+        setRouting(null);
       }
       await reload();
       setMessage('Rascunho excluído. Entregas e dados financeiros existentes foram preservados.');
@@ -162,12 +198,9 @@ export default function BdWorkbookImport() {
     <div className="import-page">
       <div className="section-heading">
         <div>
-          <h2>Importação de pedidos · Modelo B.D</h2>
-          <p>Mesmo formato da planilha: pedido, nome, valor, CEP, rota e data de captação.</p>
+          <h2>Importar entregas · Modelo B.D</h2>
+          <p>Pedido, nome, valor, CEP, rota e data de captação.</p>
         </div>
-        <button className="btn secondary" type="button" onClick={() => void downloadModel()} disabled={working}>
-          <Download size={16} /> Baixar modelo B.D
-        </button>
       </div>
 
       <div className="actions" role="tablist" aria-label="Planilhas de pedidos">
@@ -183,6 +216,9 @@ export default function BdWorkbookImport() {
             void reload().catch((e: unknown) => setError((e as Error).message));
           }}>
           <FileSpreadsheet size={16} /> Planilhas salvas
+        </button>
+        <button className="btn secondary" type="button" onClick={() => void downloadModel()} disabled={working}>
+          <Download size={16} /> Baixar modelo B.D
         </button>
       </div>
 
@@ -243,6 +279,23 @@ export default function BdWorkbookImport() {
           </div>
           <span className="muted">Rascunho · não distribuído</span>
         </div>
+        {view === 'saved' && selected && <div className="panel">
+          <div className="actions">
+            <button type="button" className="btn primary" disabled={working || isDemo()}
+              onClick={() => void checkRouting()}>
+              Conferir CEP, rota e motorista
+            </button>
+            <span className="muted">Cruzamento da planilha B.D com a base territorial; sem criar entregas.</span>
+          </div>
+          {routing && <>
+            <p><strong>{routing.matched} de {routing.total}</strong> pedidos têm CEP, rota e motorista ativo correspondentes.
+              {' '}{routing.pending} pedido(s) precisam de revisão.</p>
+            {!routing.territorial_active && <div className="notice warning" role="status">
+              A base territorial ainda não está ativa. Nenhuma entrega pode ser liberada automaticamente.
+              Ative a base somente depois de resolver conflitos e revisar os vínculos dos motoristas.
+            </div>}
+          </>}
+        </div>}
         <div className="notice warning">
           <AlertTriangle size={17} />
           O CEP foi separado do começo do texto original. O endereço restante não é verificado.
@@ -260,7 +313,7 @@ export default function BdWorkbookImport() {
               </td>
               <td>{row.rota || '—'}</td>
               <td>{row.data_captacao || '—'}</td>
-              <td>{row.issues.length ? row.issues.join('; ') : 'Pendente de revisão operacional'}</td>
+              <td>{routingByLine.get(row.line) ? `${routingLabels[routingByLine.get(row.line)!.status] ?? 'Revisar'}${routingByLine.get(row.line)!.driver_name ? ' · ' + routingByLine.get(row.line)!.driver_name : ''}` : (row.issues.length ? row.issues.join('; ') : 'Pendente de revisão operacional')}</td>
             </tr>)}</tbody>
           </table>
         </div>
