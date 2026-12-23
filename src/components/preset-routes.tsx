@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ChevronRight, Pencil, RefreshCw } from 'lucide-react';
 import type { Delivery, Profile, Route } from '@/lib/types';
 import { displayPlannedDate } from '@/lib/delivery-display';
-import { displayCents, moneyCents } from '@/lib/driver-operation';
+import { displayCents, moneyCents, maxCargoCents } from '@/lib/driver-operation';
 import { rpc } from '@/lib/supabase';
 import DeliveryInformation from './delivery-information';
 
@@ -52,7 +52,7 @@ export default function PresetRoutes({ driver, routes, deliveries, onOpenRoute, 
   }, [driver.id, revision]);
   async function saveLimit() {
     const parsed = limitInput.trim() ? moneyCents(limitInput.replace(',', '.')) : null;
-    if (limitInput.trim() && (parsed === null || parsed < 0 || parsed > 100000000000000)) {
+    if (limitInput.trim() && (parsed === null || parsed < 0n || parsed > maxCargoCents)) {
       setError('Informe um limite válido em reais.'); return;
     }
     setSaving(true); setError('');
