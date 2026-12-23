@@ -307,10 +307,10 @@ function FullImportPanel({
             )}
             {automatic ? (
               <>
-                <FormField label="Data-base do lote (opcional)">
+                <FormField label="Previsão de entrega (editável)">
                   <input type="date" value={fallbackDate} onChange={(event) => setFallbackDate(event.target.value)} />
                 </FormField>
-                <p className="muted">Se deixar vazio, a data-base será hoje em São Paulo. O lote ainda precisa de revisão antes de gerar rotas.</p>
+                <p className="muted">Previsão padrão de dois dias a partir de hoje, no horário de São Paulo. Você pode alterar a data antes de enviar o lote para revisão.</p>
                 <p className="muted">As regras de cobertura serão avaliadas no Supabase. Motorista ou rota informados na planilha ficam no registro de origem para consulta.</p>
               </>
             ) : <FormField label="Rota de destino">
