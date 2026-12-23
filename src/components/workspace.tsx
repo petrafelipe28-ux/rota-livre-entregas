@@ -45,6 +45,7 @@ import SecurityCenter, { MfaChallenge } from './security-center';
 import DriverDepartureSummary from './first-departure-summary';
 import DeliveryDepartures from './delivery-departures';
 import DriverOperation, { DriverCards } from './driver-operation';
+import PresetRoutes from './preset-routes';
 import { Logo, Modal, ModalClose, Field, Empty, Busy, DeliveryStatus } from './ui';
 import StatusMark from './react-bits-status-mark/StatusMark';
 const DeliveryMap = dynamic(() => import('./delivery-map'), { ssr: false });
@@ -1086,6 +1087,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           {page === 'routes' && manager && (
             <>
               {!selected && !operationDriver && <DriverCards summaries={driverSummaries} open={openOperationDriver} />}
+              {operationDriver && !selected && <PresetRoutes driver={operationDriver} routes={routes} deliveries={deliveries} editable={!demo} onOpenRoute={openOperationRoute} onRefresh={refresh} />}
               {operationDriver &&
                 <DriverOperation key={operationDriver.id} driver={operationDriver} routes={routes} deliveries={deliveries}
                   date={date} active={!selected} back={closeOperationDetail} openRoute={openOperationRoute} refresh={refresh} />}
