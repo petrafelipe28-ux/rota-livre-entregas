@@ -1045,7 +1045,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           {page === 'routes' && !manager && (
             <>
               <div hidden={reviewingDriverRoute}>
-                <DriverEasyRoutes profile={profile} routes={routes} deliveries={deliveries} departures={driverDepartures} onRefresh={refresh} onOpenMap={openDriverMap} />
+                <DriverEasyRoutes profile={profile} routes={routes} deliveries={deliveries} departures={driverDepartures} onRefresh={refresh} />
                 <DeliveryDepartures profile={profile} people={drivers} routes={routes} deliveries={deliveries}
                   onRefresh={refresh} onOpenMap={openDriverMap} onDeparturesChange={updateDriverDepartures} active={!reviewingDriverRoute}
                   orders={departureOrders} onDirtyChange={setDirty} discardRevision={discardRevision} />
