@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ChevronRight, Pencil, RefreshCw } from 'lucide-react';
 import type { Delivery, Profile, Route } from '@/lib/types';
+import { suggestRoute } from '@/lib/driver-routes';
 import { displayPlannedDate } from '@/lib/delivery-display';
 import { displayCents, moneyCents, maxCargoCents } from '@/lib/driver-operation';
 import { rpc } from '@/lib/supabase';
@@ -71,6 +72,8 @@ export default function PresetRoutes({ driver, routes, deliveries, onOpenRoute, 
     } catch(e) {setError((e as Error).message);} finally {setSaving(false);}
   }
   const current = summaries.find(s=>s.route.id===selected);
+  const departureTotal = current ? summaries.filter(s => s.route.planned_date === current.route.planned_date && s.route.departure_id === current.route.departure_id).reduce((sum,s)=>sum+s.total,0) : 0;
+  const suggestions = route ? routeDeliveries.filter(d=>d.status==='pending').map(d=>({delivery:d, target:suggestRoute(route,d,routes,deliveries)})).filter(s=>s.target) : [];
   const totalPages = Math.max(1,Math.ceil(summaries.length/PAGE_SIZE));
   return <section className="panel" aria-label="Rotas predefinidas do motorista" style={{marginBottom:20}}>
     <div className="panel-heading">
@@ -103,9 +106,10 @@ export default function PresetRoutes({ driver, routes, deliveries, onOpenRoute, 
       </> : <>
         <div className="section-label"><h3>{route.name}</h3><button className="btn secondary" onClick={()=>onOpenRoute(route)}>Abrir edição completa</button></div>
         {current && <p className="muted">{routeDeliveries.length} pedidos · {displayCents(current.total)} em notas fiscais</p>}
-        {current && limit != null && current.total > limit && <div className="notice warning" role="alert">
-          <AlertTriangle size={18}/> Limite excedido em {displayCents(current.total-limit)}. Avalie redistribuir pedidos para outra rota com capacidade ou encaminhar para a próxima saída. A transferência só ocorre após confirmação.
+        {current && limit != null && departureTotal > limit && <div className="notice warning" role="alert">
+          <AlertTriangle size={18}/> Limite excedido em {displayCents(departureTotal-limit)}. Avalie redistribuir pedidos para outra rota com capacidade ou encaminhar para a próxima saída. A soma considera todas as rotas desta saída. A transferência só ocorre após confirmação.
         </div>}
+        {suggestions.length > 0 && <div className="notice" role="status"><strong>Sugestões por proximidade geográfica</strong>{suggestions.slice(0,5).map(({delivery,target})=><p key={delivery.id}>Pedido {delivery.order_number || delivery.id}: avaliar {target!.name}. Confirme a capacidade e a disponibilidade antes de transferir.</p>)}</div>}
         {routeDeliveries.map(d=><article key={d.id} className="stop-card" style={{marginBottom:10,padding:12}}>
           <strong>{d.customer || 'Cliente não informado'}</strong>
           <p className="muted">Pedido {d.order_number || '—'} · NF {d.invoice_number || '—'} · {d.volumes ?? '—'} volumes · {d.weight ?? '—'} kg</p>
