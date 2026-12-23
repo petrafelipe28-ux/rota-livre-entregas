@@ -198,12 +198,9 @@ export default function BdWorkbookImport() {
     <div className="import-page">
       <div className="section-heading">
         <div>
-          <h2>Importação de pedidos · Modelo B.D</h2>
-          <p>Mesmo formato da planilha: pedido, nome, valor, CEP, rota e data de captação.</p>
+          <h2>Importar entregas · Modelo B.D</h2>
+          <p>Pedido, nome, valor, CEP, rota e data de captação.</p>
         </div>
-        <button className="btn secondary" type="button" onClick={() => void downloadModel()} disabled={working}>
-          <Download size={16} /> Baixar modelo B.D
-        </button>
       </div>
 
       <div className="actions" role="tablist" aria-label="Planilhas de pedidos">
@@ -219,6 +216,9 @@ export default function BdWorkbookImport() {
             void reload().catch((e: unknown) => setError((e as Error).message));
           }}>
           <FileSpreadsheet size={16} /> Planilhas salvas
+        </button>
+        <button className="btn secondary" type="button" onClick={() => void downloadModel()} disabled={working}>
+          <Download size={16} /> Baixar modelo B.D
         </button>
       </div>
 
