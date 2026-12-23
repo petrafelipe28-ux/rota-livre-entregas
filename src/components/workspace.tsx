@@ -44,6 +44,7 @@ import AccountAdministration from './account-administration';
 import SecurityCenter, { MfaChallenge } from './security-center';
 import DriverDepartureSummary from './first-departure-summary';
 import DeliveryDepartures from './delivery-departures';
+import DriverEasyRoutes from './driver-easy-routes';
 import DriverOperation, { DriverCards } from './driver-operation';
 import PresetRoutes from './preset-routes';
 import { Logo, Modal, ModalClose, Field, Empty, Busy, DeliveryStatus } from './ui';
@@ -1044,6 +1045,7 @@ export default function Workspace({ demo = false }: { demo?: boolean }) {
           {page === 'routes' && !manager && (
             <>
               <div hidden={reviewingDriverRoute}>
+                <DriverEasyRoutes profile={profile} routes={routes} deliveries={deliveries} departures={driverDepartures} onRefresh={refresh} onOpenMap={openDriverMap} />
                 <DeliveryDepartures profile={profile} people={drivers} routes={routes} deliveries={deliveries}
                   onRefresh={refresh} onOpenMap={openDriverMap} onDeparturesChange={updateDriverDepartures} active={!reviewingDriverRoute}
                   orders={departureOrders} onDirtyChange={setDirty} discardRevision={discardRevision} />
