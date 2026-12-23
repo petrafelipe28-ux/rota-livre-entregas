@@ -87,6 +87,8 @@ test('gestor confere planilha com somente CEP e motorista e exporta sem gravar e
   expect((await download).suggestedFilename()).toBe('ceps-motoristas-conferidos.csv');
 
   await page.getByRole('button', { name: 'Importação completa de entregas' }).click();
+  await expect(page.getByRole('heading', { name: 'Importação de pedidos · Modelo B.D' })).toBeVisible();
+  await page.getByRole('button', { name: 'Outros modelos de entregas' }).click();
   await expect(page.getByRole('heading', { name: 'Do arquivo para a sua operação' })).toBeVisible();
   await page.locator('.import-page input[type="file"]').setInputFiles({
     name: 'pedido-cep-rota.csv', mimeType: 'text/csv',

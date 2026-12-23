@@ -26,6 +26,7 @@ import { downloadDeliveryFile } from '@/lib/delivery-export';
 import type { Route, Profile } from '@/lib/types';
 import { Field as FormField, Busy, Empty, Modal } from './ui';
 import CepDriverImport from './cep-driver-import';
+import BdWorkbookImport from './bd-workbook-import';
 // O PostgreSQL exige data-base para análise. Se vazia, usa hoje em São Paulo.
 function todayInSaoPaulo() {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -523,6 +524,7 @@ function FullImportPanel({
 
 export default function ImportPanel(props: Parameters<typeof FullImportPanel>[0]) {
   const [simple, setSimple] = useState(true);
+  const [completeMode, setCompleteMode] = useState<'bd' | 'other'>('bd');
   return (
     <div>
       <div className="actions" role="group" aria-label="Formato de importação">
@@ -535,7 +537,19 @@ export default function ImportPanel(props: Parameters<typeof FullImportPanel>[0]
           Importação completa de entregas
         </button>
       </div>
-      {simple ? <CepDriverImport drivers={props.drivers} /> : <FullImportPanel {...props} />}
+      {simple ? <CepDriverImport drivers={props.drivers} /> : <>
+        <div className="actions" role="group" aria-label="Modelo da planilha de pedidos">
+          <button type="button" className={completeMode === 'bd' ? 'btn primary' : 'btn secondary'}
+            aria-pressed={completeMode === 'bd'} onClick={() => setCompleteMode('bd')}>
+            Modelo B.D · Planilhas salvas
+          </button>
+          <button type="button" className={completeMode === 'other' ? 'btn primary' : 'btn secondary'}
+            aria-pressed={completeMode === 'other'} onClick={() => setCompleteMode('other')}>
+            Outros modelos de entregas
+          </button>
+        </div>
+        {completeMode === 'bd' ? <BdWorkbookImport /> : <FullImportPanel {...props} />}
+      </>}
     </div>
   );
 }
