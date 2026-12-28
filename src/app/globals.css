@@ -4443,3 +4443,20 @@ border-top: none;
 .security-mfa-panel .actions {flex-wrap:wrap;}
 .security-qr {display:block; width:200px; max-width:100%; margin:12px 0; background:#fff; padding:8px;}
 .security-secret {overflow-wrap:anywhere; display:block;padding:10px;background:#f7f4ef;}
+
+
+/* Pré-definição do motorista: usa as cores e superfícies herdadas da Petra Rotas. */
+.driver-preset { border-radius: 14px; }
+.driver-preset .panel-heading { align-items: center; gap: 14px; }
+.driver-preset-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(235px,1fr)); gap:12px; margin:16px 0; }
+.driver-preset-route { display:flex; flex-direction:column; align-items:flex-start; gap:11px; padding:18px; border:1px solid var(--border, #e7dfd9); border-radius:12px; background:var(--surface, #fff); color:inherit; cursor:pointer; text-align:left; width:100%; min-height:142px; transition:border-color .15s,box-shadow .15s,transform .15s; }
+.driver-preset-route:hover,.driver-preset-route:focus-visible { border-color:var(--primary, #632038); box-shadow:0 3px 14px rgba(50,15,25,.08); transform:translateY(-1px); }
+.driver-preset-route strong,.driver-preset-route span { display:flex; align-items:center; gap:8px; }
+.driver-preset-route strong { font-size:1.03rem; }
+.driver-preset-route span { color:var(--muted, #736c6a); font-size:.88rem; }
+.driver-preset-route .driver-preset-route-link { margin-top:auto; color:var(--primary, #632038); font-weight:700; }
+.driver-preset-order { border-bottom:1px solid var(--border, #e7dfd9); padding:10px 0; }
+.driver-preset-order-trigger { width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px; text-align:left; border:1px solid var(--border, #e7dfd9); border-radius:10px; background:var(--surface, #fff); color:inherit; cursor:pointer; padding:14px 16px; }
+.driver-preset-order-trigger:hover,.driver-preset-order-trigger:focus-visible { border-color:var(--primary, #632038); }
+.driver-preset-order-trigger span span { color:var(--muted, #736c6a); font-size:.87rem; }
+@media(max-width:640px) { .driver-preset-grid {grid-template-columns:1fr;} .driver-preset .panel-heading {align-items:flex-start; flex-direction:column;} .driver-preset-route {min-height:unset;} }
