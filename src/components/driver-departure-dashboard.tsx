@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, CalendarDays, ChevronLeft, ChevronRight, Map as MapIcon, Pencil, Route as RouteIcon, Truck } from 'lucide-react';
+import { ArrowLeftRight, CalendarDays, ChevronLeft, ChevronRight, Map as MapIcon, Pencil, CheckCircle2, Truck } from 'lucide-react';
 import { displayPlannedDate } from '@/lib/delivery-display';
 import { departureLabel, type DepartureGroup } from '@/lib/delivery-departures';
 
@@ -9,11 +9,13 @@ const perPage = 5;
 const money = (reais: number) => reais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 /** Read-only overview; all operational actions remain in DeliveryDepartures. */
-export default function DriverDepartureDashboard({ groups, onMap, onEdit, onMove }: {
+export default function DriverDepartureDashboard({ groups, onMap, onEdit, onMove, confirmed, onConfirm }: {
   groups: DepartureGroup[];
   onMap?: (key: string) => void;
   onEdit: (group: DepartureGroup) => void;
   onMove: (group: DepartureGroup) => void;
+  confirmed: ReadonlySet<string>;
+  onConfirm: (routeId: string) => void;
 }) {
   const [selected, setSelected] = useState('');
   const [page, setPage] = useState(1);
@@ -31,12 +33,13 @@ export default function DriverDepartureDashboard({ groups, onMap, onEdit, onMove
     return [...grouped.entries()].map(([id, value]) => ({ id, ...value }));
   }, [current]);
   const [selectedRoute, setSelectedRoute] = useState('');
-  const route = routes.find((item) => item.id === selectedRoute) ?? routes[0];
+  const pendingRoutes = routes.filter((item) => !confirmed.has(item.id));
+  const route = pendingRoutes.find((item) => item.id === selectedRoute) ?? pendingRoutes[0];
   const entries = route?.entries ?? [];
   const totalPages = Math.max(1, Math.ceil(entries.length / perPage));
   const safePage = Math.min(page, totalPages);
   const visible = entries.slice((safePage - 1) * perPage, safePage * perPage);
-  if (!current) return null;
+  if (!current || !pendingRoutes.length) return null;
   return <section className="driver-overview" aria-label="Resumo das rotas do motorista">
     <div className="driver-overview-top">
       <div><h2>Minhas entregas</h2><p>Confira suas entregas e organize as saídas.</p></div>
@@ -50,21 +53,21 @@ export default function DriverDepartureDashboard({ groups, onMap, onEdit, onMove
       </select>
     </label>}
     <div className="driver-overview-routes" role="group" aria-label="Selecionar rota">
-      {routes.map((item) => <button key={item.id} type="button" className={`driver-overview-route ${route?.id === item.id ? 'selected' : ''}`}
+      {pendingRoutes.map((item, index) => <button key={item.id} type="button" className={`driver-overview-route ${route?.id === item.id ? 'selected' : ''}`}
         aria-pressed={route?.id === item.id} onClick={() => { setSelectedRoute(item.id); setPage(1); }}>
-        <span className="driver-overview-route-heading"><Truck size={23} /><strong>{item.label}</strong></span>
+        <span className="driver-overview-route-heading"><Truck size={23} /><strong>Rota {routes.findIndex((r) => r.id === item.id) + 1}</strong></span>
         <span>{item.entries.length} {item.entries.length === 1 ? 'pedido' : 'pedidos'}</span>
         <span className="driver-overview-money">{money(item.entries.reduce((sum, entry) => sum + (entry.delivery.order_amount ?? entry.delivery.invoice_amount ?? 0), 0))}<small>Valor da rota</small></span>
       </button>)}
     </div>
     {route && <div className="driver-overview-detail">
       <div className="driver-overview-detail-header">
-        <div><h3>Pré-definição da {route.label}</h3><p>Sequência de paradas e detalhes das entregas · {displayPlannedDate(current.date)}</p>
+        <div><h3>Pré-definição da Rota {routes.findIndex((r) => r.id === route.id) + 1}</h3><p>Sequência de paradas e detalhes das entregas · {displayPlannedDate(current.date)}</p>
           <span className="driver-overview-count">{entries.length} {entries.length === 1 ? 'parada' : 'paradas'}</span></div>
         <div className="driver-overview-actions">
           <button type="button" className="btn secondary" onClick={() => onEdit(current)}><Pencil size={16} /> Organizar sequência</button>
           <button type="button" className="btn secondary" onClick={() => onMove(current)}><ArrowLeftRight size={16} /> Trocar pedido de saída</button>
-          {onMap && <button type="button" className="btn primary" onClick={() => onMap(current.key)}><RouteIcon size={16} /> Ver trajeto</button>}
+          <button type="button" className="btn primary" onClick={() => onConfirm(route.id)}><CheckCircle2 size={16} /> Confirmar rota</button>
         </div>
       </div>
       <div className="driver-overview-table-scroll">
@@ -81,7 +84,7 @@ export default function DriverDepartureDashboard({ groups, onMap, onEdit, onMove
           <span>Página {safePage} de {totalPages}</span>
           <button type="button" aria-label="Próxima página" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}><ChevronRight size={18} /></button></div>
       </div>
-      <p className="driver-overview-hint"><CalendarDays size={15} /> Para editar ou movimentar entregas, utilize as ações operacionais abaixo. As permissões e liberações continuam sendo verificadas pelo Rotas.</p>
+      <p className="driver-overview-hint"><CalendarDays size={15} /> Revise a sequência e os pedidos antes de confirmar a rota. A confirmação libera a visualização das entregas.</p>
     </div>}
   </section>;
 }

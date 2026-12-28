@@ -4479,3 +4479,11 @@ border-top: none;
 .driver-overview-pagination button:disabled{opacity:.4;cursor:default}
 .driver-overview-hint{display:flex;align-items:center;gap:8px;color:#72636a;font-size:12px;margin:0}
 @media(max-width:640px){.driver-overview-detail{padding:12px}.driver-overview-actions .btn{flex:1;justify-content:center}.driver-overview-top,.driver-overview-detail-header{display:grid}.driver-overview-pagination{font-size:12px}}
+
+/* Compact pre-confirmation route tiles. */
+.driver-overview-routes{grid-template-columns:repeat(auto-fill,minmax(190px,230px));gap:10px}
+.driver-overview-route{padding:13px 15px;gap:6px}
+.driver-overview-route-heading{font-size:17px;gap:9px}
+.driver-overview-route-heading svg{width:19px;height:19px}
+.driver-overview-money{font-size:15px;margin-top:3px}
+@media(max-width:540px){.driver-overview-routes{grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr))}}

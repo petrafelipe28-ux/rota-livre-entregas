@@ -109,6 +109,25 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
   const [available, setAvailable] = useState<boolean | null>(null);
   const [tab, setTab] = useState<'current' | 'future'>('current');
   const [chosen, setChosen] = useState('');
+  const [confirmedRouteIds, setConfirmedRouteIds] = useState<string[]>([]);
+  const [confirmationLoaded, setConfirmationLoaded] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(`rotas:driver-confirmations:${profile.id}`);
+      setConfirmedRouteIds(raw ? JSON.parse(raw).filter((id: unknown): id is string => typeof id === 'string') : []);
+    } catch { setConfirmedRouteIds([]); }
+    setConfirmationLoaded(true);
+  }, [profile.id]);
+  const confirmedRoutes = useMemo(() => new Set(confirmedRouteIds), [confirmedRouteIds]);
+  function confirmRoute(id: string) {
+    if (confirmedRoutes.has(id)) return;
+    const next = [...confirmedRouteIds, id];
+    try {
+      window.localStorage.setItem(`rotas:driver-confirmations:${profile.id}`, JSON.stringify(next));
+      setConfirmedRouteIds(next);
+      setMessage('Rota confirmada. Suas entregas estão disponíveis abaixo.');
+    } catch { setError('Não foi possível salvar a confirmação neste navegador. Tente novamente.'); }
+  }
   const [owner, setOwner] = useState('');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<Status | ''>('');
@@ -184,7 +203,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
 
   const activeGroups = groups.filter((group) => group.future === (tab === 'future') && (!owner || group.driverId === owner));
   const matching = activeGroups.filter((group) => !chosen || chosen === group.key).map((group) => ({
-    ...group, visibleEntries: group.entries.filter((entry) => matchesDelivery(entry, query, status, date)),
+    ...group, visibleEntries: group.entries.filter((entry) => (manager || confirmedRoutes.has(entry.route.id)) && matchesDelivery(entry, query, status, date)),
   }));
   const total = matching.reduce((count, group) => count + group.visibleEntries.length, 0);
   let remaining = limit;
@@ -299,10 +318,10 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
 
   return (
     <section className="departure-board" aria-labelledby="departure-heading">
-      {!manager && !editing && <DriverDepartureDashboard groups={activeGroups} onMap={onOpenMap}
+      {!manager && confirmationLoaded && !editing && <DriverDepartureDashboard groups={activeGroups} onMap={onOpenMap} confirmed={confirmedRoutes} onConfirm={confirmRoute}
         onEdit={(group) => { startOrder(group); document.getElementById("departure-heading")?.scrollIntoView({ behavior: "smooth" }); }}
         onMove={(group) => { setChosen(group.key); document.getElementById("departure-heading")?.scrollIntoView({ behavior: "smooth" }); }} /> }
-      {!editing && <div className="driver-route-toolbar">
+      {(manager || (confirmationLoaded && confirmedRouteIds.length > 0)) && !editing && <div className="driver-route-toolbar">
         <h2 id="departure-heading">Entregas por saída</h2>
         <div className="driver-view-buttons" role="group" aria-label="Etapa das entregas">
           <button type="button" className="btn secondary" aria-pressed={tab === 'current'} onClick={() => { setTab('current'); setChosen(''); setLimit(pageSize); }}>
@@ -318,7 +337,7 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
           }}><MapIcon size={17} aria-hidden="true" /> Ver mapa</button>}
         </div>
       </div>}
-      {!editing && <div className="departure-filters">
+      {(manager || (confirmationLoaded && confirmedRouteIds.length > 0)) && !editing && <div className="departure-filters">
         <Field label="Buscar entregas">
           <span className="departure-search"><Search size={16} aria-hidden="true" /><input value={query} placeholder="Cliente, pedido, NF ou CEP" onChange={(event) => { setQuery(event.target.value); setLimit(pageSize); }} /></span>
         </Field>
@@ -378,10 +397,10 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
         </div>
         {orderError && <p className="notice error" role="alert">{orderError}</p>}
       </div> : <>
-        <p className="muted" aria-live="polite">{Math.min(limit, total)} de {total} entregas</p>
+        {(manager || confirmedRouteIds.length > 0) && <p className="muted" aria-live="polite">{Math.min(limit, total)} de {total} entregas</p>}
         {!manager && hasFilters && <p className="muted">Limpe os filtros de busca, status e data para organizar a saída completa.</p>}
       </>}
-      {currentGroups.map((group) => {
+      {(manager || confirmationLoaded) && currentGroups.map((group) => {
         const positions = new Map((editing?.ids ?? group.entries.map(({ delivery }) => delivery.id)).map((id, index) => [id, index + 1]));
         const movable = editing ? editing.ids.filter((id) => editing.editable.has(id)) : [];
         const canOrganize = !readOnlyPilot && !manager && orders != null && !editing && !hasFilters && editableDepartureDeliveries(group.entries).size >= 2;
@@ -449,9 +468,9 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
         </section>
         );
       })}
-      {!editing && !total && <Empty title={tab === 'future' ? 'Nenhuma próxima saída encontrada' : 'Nenhuma entrega encontrada'}
+      {(manager || (confirmationLoaded && confirmedRouteIds.length > 0)) && !editing && !total && <Empty title={tab === 'future' ? 'Nenhuma próxima saída encontrada' : 'Nenhuma entrega encontrada'}
         text={query || status || date || owner ? 'Ajuste a busca ou os filtros.' : tab === 'future' ? 'As entregas remanejadas aparecem aqui.' : 'Confira as próximas saídas ou aguarde novas entregas liberadas.'} />}
-      {!editing && total > limit && <button type="button" className="btn secondary" onClick={() => setLimit(limit + pageSize)}>Mostrar mais entregas</button>}
+      {(manager || (confirmationLoaded && confirmedRouteIds.length > 0)) && !editing && total > limit && <button type="button" className="btn secondary" onClick={() => setLimit(limit + pageSize)}>Mostrar mais entregas</button>}
 
       {(operation || (selected && selectedRoute)) && <Modal key={operation?.kind ?? selectedId} title={title} onClose={closeDialog}>
         {operation ? <form key={operation.kind} onSubmit={confirmOperation}>
