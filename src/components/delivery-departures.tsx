@@ -427,7 +427,6 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
                 <span className="departure-origin"><strong>Rota de origem</strong> {originLabels.get(route.id)} · Posição {positions.get(delivery.id)}</span>
                 <span className="departure-address"><MapPin size={16} aria-hidden="true" /> <span>{delivery.address}<br />
                   {delivery.district || 'Bairro não informado'} · {delivery.city}/{delivery.state} · {displayCep(delivery.postal_code)}</span></span>
-                <span>{delivery.volumes == null ? 'Volumes não informados' : `${delivery.volumes} ${delivery.volumes === 1 ? 'volume' : 'volumes'}`}</span>
                 <span className="departure-card-date"><CalendarDays size={15} aria-hidden="true" /> {departureLabel(group.number)} · {displayPlannedDate(delivery.scheduled_date || route.planned_date)}</span>
                 {!route.released && <span className="muted">Rota aguardando liberação</span>}
                 {requested && <span className="departure-requested">Mudança solicitada</span>}

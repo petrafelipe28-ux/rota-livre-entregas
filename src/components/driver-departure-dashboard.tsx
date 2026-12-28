@@ -68,12 +68,11 @@ export default function DriverDepartureDashboard({ groups, onMap, onEdit, onMove
         </div>
       </div>
       <div className="driver-overview-table-scroll">
-        <table className="driver-overview-table"><thead><tr><th>#</th><th>Pedido</th><th>Cliente</th><th>NF</th><th>Endereço</th><th>Volumes</th><th>Valor</th></tr></thead>
+        <table className="driver-overview-table"><thead><tr><th>#</th><th>Pedido</th><th>Cliente</th><th>NF</th><th>Endereço</th><th>Valor</th></tr></thead>
           <tbody>{visible.map((entry, i) => <tr key={entry.delivery.id}>
             <td><span className="driver-overview-position">{(safePage - 1) * perPage + i + 1}</span></td>
             <td>{entry.delivery.order_number || '—'}</td><td>{entry.delivery.customer}</td><td>{entry.delivery.invoice_number || '—'}</td>
             <td>{[entry.delivery.address, entry.delivery.district].filter(Boolean).join(' · ')}</td>
-            <td>{entry.delivery.volumes ?? '—'}</td>
             <td>{entry.delivery.order_amount != null || entry.delivery.invoice_amount != null ? money(entry.delivery.order_amount ?? entry.delivery.invoice_amount ?? 0) : '—'}</td>
           </tr>)}</tbody></table>
       </div>
