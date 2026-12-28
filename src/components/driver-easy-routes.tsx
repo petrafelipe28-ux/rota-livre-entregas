@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ChevronRight, Pencil, RefreshCw } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronRight, Pencil, RefreshCw, Route as RouteIcon, Package, CalendarDays } from 'lucide-react';
 import type { Delivery, Profile, Route } from '@/lib/types';
 import { departureLabel } from '@/lib/delivery-departures';
 import { displayPlannedDate } from '@/lib/delivery-display';
@@ -19,7 +19,7 @@ type Props = {
 const PAGE_SIZE = 6;
 const money = (n: number | null | undefined) => n == null ? 0 : Math.round(Number(n)*100);
 export default function DriverEasyRoutes({profile,routes,deliveries,onRefresh,departures}:Props) {
-  const [expanded,setExpanded] = useState(false);
+  const [expanded,setExpanded] = useState(true);
   const [routeId,setRouteId] = useState('');
   const [page,setPage] = useState(0);
   const [orderId,setOrderId] = useState('');
@@ -61,10 +61,10 @@ export default function DriverEasyRoutes({profile,routes,deliveries,onRefresh,de
     }catch(e){setError(e instanceof Error?e.message:'Não foi possível transferir o pedido.');}
     finally{setBusy(false);}
   }
-  return <section className="panel" aria-label="Minhas rotas passo a passo" style={{marginBottom:20}}>
-    <div className="panel-heading"><div><h2>Minhas rotas</h2><p className="muted">Veja suas rotas e pedidos de um jeito simples, passo a passo.</p></div>
+  return <section className="panel" aria-label="Pré-definição de rotas do motorista" className="driver-preset" style={{marginBottom:20}}>
+    <div className="panel-heading"><div><h2>Pré-definição de rotas</h2><p className="muted">Consulte as rotas atribuídas, confira os pedidos e organize as próximas saídas.</p></div>
       <button type="button" className="btn primary" onClick={()=>{setExpanded(v=>!v);setRouteId('');setOrderId('');setPage(0);}}>
-        <Pencil size={17}/>{expanded?'Fechar rotas':'Ver e editar rotas'}
+        <RouteIcon size={17}/>{expanded?'Recolher rotas':'Visualizar rotas'}
       </button>
     </div>
     {error&&<p role="alert" className="notice warning">{error}</p>}
@@ -72,14 +72,14 @@ export default function DriverEasyRoutes({profile,routes,deliveries,onRefresh,de
     {!expanded&&<p className="muted">Você tem {mine.length} rota(s) vinculada(s). Toque em <strong>Ver e editar rotas</strong> para começar.</p>}
     {expanded&&!chosen&&<>
       <p><strong>Passo 1.</strong> Escolha a rota que deseja consultar.</p>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(230px,1fr))',gap:12}}>
+      <div className="driver-preset-grid">
         {summaries.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE).map(({route,index,items,departureNumber,total})=>
-          <button type="button" className="btn secondary" key={route.id} onClick={()=>{setRouteId(route.id);setOrderId('');}}
-            style={{display:'flex',flexDirection:'column',alignItems:'flex-start',textAlign:'left',gap:8,padding:16,height:'auto'}}>
-            <strong>Rota {index+1} · {route.name}</strong>
-            <span>{departureLabel(departureNumber)} · {displayPlannedDate(route.planned_date)}</span>
-            <span>{items.length} pedidos · {displayCents(total)}</span>
-            <span style={{display:'flex',alignItems:'center',gap:6}}>Abrir pedidos <ChevronRight size={16}/></span>
+          <button type="button" className="driver-preset-route" key={route.id} onClick={()=>{setRouteId(route.id);setOrderId('');}}
+            >
+            <strong><RouteIcon size={18}/> Rota {index+1} · {route.name}</strong>
+            <span><CalendarDays size={15}/> {departureLabel(departureNumber)} · {displayPlannedDate(route.planned_date)}</span>
+            <span><Package size={15}/> {items.length} pedidos · {displayCents(total)}</span>
+            <span className="driver-preset-route-link">Ver pedidos <ChevronRight size={16}/></span>
           </button>)}
       </div>
       {!summaries.length&&<p className="muted">Nenhuma rota atribuída a você no momento.</p>}
@@ -101,7 +101,7 @@ export default function DriverEasyRoutes({profile,routes,deliveries,onRefresh,de
       </div>}
       {chosen.unknown>0&&<p className="muted">{chosen.unknown} pedido(s) sem valor de NF nesta rota: confirme o valor antes de avaliar a capacidade.</p>}
       {chosen.items.map((d,i)=><div key={d.id} style={{borderBottom:'1px solid var(--line, #ddd)',padding:'12px 0'}}>
-        <button type="button" className="btn secondary" style={{width:'100%',display:'flex',justifyContent:'space-between',height:'auto',textAlign:'left',padding:12}}
+        <button type="button" className="driver-preset-order-trigger"
           onClick={()=>setOrderId(v=>v===d.id?'':d.id)}>
           <span><strong>{i+1}. {d.customer||'Cliente sem nome'}</strong><span style={{display:'block',marginTop:4}}>Pedido {d.order_number||'—'} · NF {d.invoice_number||'—'}</span></span>
           <ChevronRight size={18}/>
