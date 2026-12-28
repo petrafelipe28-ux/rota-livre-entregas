@@ -10,6 +10,7 @@ import {
 import { displayCep, displayPlannedDate } from '@/lib/delivery-display';
 import { eventLabel, statusLabel, type Delivery, type DeliveryDeparture, type DepartureOrder, type DepartureRequest, type Event, type Profile, type Route, type Status } from '@/lib/types';
 import DeliveryInformation from './delivery-information';
+import DriverDepartureDashboard from './driver-departure-dashboard';
 import { guarulhosOnline, isGuarulhosPilot, offlineDepartureMessage } from '@/lib/guarulhos-pilot';
 import { DeliveryStatus, Empty, Field, Modal } from './ui';
 
@@ -298,6 +299,9 @@ export default function DeliveryDepartures({ profile, people, routes, deliveries
 
   return (
     <section className="departure-board" aria-labelledby="departure-heading">
+      {!manager && !editing && <DriverDepartureDashboard groups={activeGroups} onMap={onOpenMap}
+        onEdit={(group) => { startOrder(group); document.getElementById("departure-heading")?.scrollIntoView({ behavior: "smooth" }); }}
+        onMove={(group) => { setChosen(group.key); document.getElementById("departure-heading")?.scrollIntoView({ behavior: "smooth" }); }} /> }
       {!editing && <div className="driver-route-toolbar">
         <h2 id="departure-heading">Entregas por saída</h2>
         <div className="driver-view-buttons" role="group" aria-label="Etapa das entregas">
