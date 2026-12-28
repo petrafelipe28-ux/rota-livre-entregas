@@ -36,9 +36,6 @@ export default function DriverDepartureDashboard({ groups, onMap, onEdit, onMove
   const totalPages = Math.max(1, Math.ceil(entries.length / perPage));
   const safePage = Math.min(page, totalPages);
   const visible = entries.slice((safePage - 1) * perPage, safePage * perPage);
-  const amount = entries.reduce((sum, entry) => sum + (entry.delivery.order_amount ?? entry.delivery.invoice_amount ?? 0), 0);
-  const limit = route?.entries[0]?.route.limit_cents;
-  const percentage = limit && limit > 0 ? Math.round(amount / limit * 100) : null;
   if (!current) return null;
   return <section className="driver-overview" aria-label="Resumo das rotas do motorista">
     <div className="driver-overview-top">
@@ -57,12 +54,6 @@ export default function DriverDepartureDashboard({ groups, onMap, onEdit, onMove
         aria-pressed={route?.id === item.id} onClick={() => { setSelectedRoute(item.id); setPage(1); }}>
         <span className="driver-overview-route-heading"><Truck size={23} /><strong>{item.label}</strong></span>
         <span>{item.entries.length} {item.entries.length === 1 ? 'pedido' : 'pedidos'}</span>
-        {item.entries[0]?.route.limit_cents != null && item.entries[0].route.limit_cents! > 0 && (() => {
-          const value = item.entries.reduce((sum, entry) => sum + (entry.delivery.order_amount ?? entry.delivery.invoice_amount ?? 0), 0);
-          const percent = Math.round(value / item.entries[0].route.limit_cents! * 100);
-          return <span className="driver-overview-capacity"><span className={percent <= 100 ? 'within' : 'exceeded'}>{percent <= 100 ? 'Dentro do limite' : 'Acima do limite'}</span>
-            <span>{percent}% do limite</span><span className="driver-overview-meter"><span style={{ width: `${Math.min(100, percent)}%` }} /></span></span>;
-        })()}
         <span className="driver-overview-money">{money(item.entries.reduce((sum, entry) => sum + (entry.delivery.order_amount ?? entry.delivery.invoice_amount ?? 0), 0))}<small>Valor da rota</small></span>
       </button>)}
     </div>
