@@ -6,7 +6,7 @@ import { displayPlannedDate } from '@/lib/delivery-display';
 import { departureLabel, type DepartureGroup } from '@/lib/delivery-departures';
 
 const perPage = 5;
-const money = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const money = (reais: number) => reais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 /** Read-only overview; all operational actions remain in DeliveryDepartures. */
 export default function DriverDepartureDashboard({ groups, onMap, onEdit, onMove }: {
