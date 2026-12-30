@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ShieldCheck, Lock } from 'lucide-react';
 import { db, rpc } from '@/lib/supabase';
+import { securityHealthSchema, type SecurityHealth } from '@/lib/security-health';
 import { Busy, Field, Logo } from './ui';
 
 type Factor = { id:string; friendly_name?:string; status:string };
@@ -57,6 +58,8 @@ export default function SecurityCenter({onRefresh}:{onRefresh:()=>Promise<void>}
   const [summaryError,setSummaryError]=useState(false);
   const [audit,setAudit]=useState<AuditPage|null>(null);
   const [auditError,setAuditError]=useState(false);
+  const [health,setHealth]=useState<SecurityHealth|null>(null);
+  const [healthError,setHealthError]=useState(false);
   const [factors,setFactors]=useState<Factor[]|null>(null);
   const [enrollment,setEnrollment]=useState<Enrollment|null>(null);
   const [code,setCode]=useState('');
@@ -75,6 +78,8 @@ export default function SecurityCenter({onRefresh}:{onRefresh:()=>Promise<void>}
       if(!data||!Array.isArray(data.items))throw new Error('Histórico inválido');
       if(mounted.current){setAudit(data);setAuditError(false);}
     }catch{if(mounted.current){setAudit(null);setAuditError(true);}}
+    try{const data=securityHealthSchema.parse(await rpc('security_center_health',{}));if(mounted.current){setHealth(data);setHealthError(false);}}
+    catch{if(mounted.current){setHealth(null);setHealthError(true);}}
   }
   useEffect(()=>{
     mounted.current=true;
@@ -119,12 +124,21 @@ export default function SecurityCenter({onRefresh}:{onRefresh:()=>Promise<void>}
     {error&&<p className="notice error" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
     {!summary||!audit||auditError||summaryError?<p className="notice warning">A configuração de MFA permanece bloqueada até que os controles de segurança do banco estejam disponíveis.</p>:null}
     {!enrollment&&<><button type="button" className="btn primary" disabled={busy||factors===null||!summary||!audit||auditError||summaryError} onClick={start}>Configurar autenticador</button>{factors?.filter(f=>f.status==='unverified').map(f=><p key={f.id}>Configuração pendente <button type="button" className="btn secondary small" disabled={busy} onClick={()=>discard(f.id)}>Descartar pendência</button></p>)}</>}
-    {enrollment&&<form onSubmit={verify}><p>Escaneie o QR Code no aplicativo autenticador. Não compartilhe este código nem faça capturas de tela.</p>
+    {enrollment&&<form onSubmit={verify}><p>Abra o aplicativo autenticador (por exemplo, Google Authenticator), escolha adicionar conta e ler QR Code. Não use a pesquisa do Google ou Lens. Se estiver no mesmo celular, use a configuração manual abaixo. Não compartilhe este código nem faça capturas de tela.</p>
       {/* eslint-disable-next-line @next/next/no-img-element -- QR code local gerado pelo Supabase Auth. */}
       <img className="security-qr" src={enrollment.qr} alt="QR Code de configuração do autenticador"/>
-      <details><summary>Configuração manual</summary><code className="security-secret">{enrollment.secret}</code></details>
+      <details><summary>Configuração manual</summary><p>No aplicativo autenticador, escolha inserir chave de configuração e selecione o tipo baseado em tempo (TOTP). Use a chave somente no autenticador.</p><code className="security-secret">{enrollment.secret}</code></details>
       <CodeField value={code} onChange={setCode}/><div className="actions"><button className="btn primary" disabled={busy||code.length!==6}>Confirmar autenticador</button><button type="button" className="btn secondary" disabled={busy} onClick={()=>discard(enrollment.id)}>Cancelar configuração</button></div></form>}
     <p className="muted">A remoção de um fator verificado e a recuperação por perda de dispositivo exigem procedimento autorizado. Não há exclusão direta de fatores verificados nesta tela.</p>
+    <h3>Monitoramento de segurança</h3>
+    {healthError?<p className="notice warning" role="status">Indicadores de monitoramento indisponíveis. Não foi possível confirmar o estado dos registros.</p>:health===null?<Busy/>:<>
+      <p className="muted">Consulta em {new Date(health.observed_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}. Registros agregados das últimas 24 horas e situação das sessões no banco.</p>
+      <div className="account-admin-stats"><div><span>Registros de autenticação (24h)<strong>{health.auth_records_24h}</strong></span></div><div><span>Registros de login (24h)<strong>{health.login_records_24h}</strong></span></div><div><span>Verificações MFA registradas (24h)<strong>{health.mfa_verification_records_24h}</strong></span></div><div><span>Recuperações solicitadas (24h)<strong>{health.recovery_records_24h}</strong></span></div><div><span>Alterações de contas (24h)<strong>{health.account_changes_24h}</strong></span></div><div><span>Registros de sessões não expiradas<strong>{health.session_records}</strong></span></div><div><span>Sessões bloqueadas por revogação<strong>{health.cutoff_session_records}</strong></span></div><div><span>Fatores pendentes dos gestores<strong>{health.pending_manager_factors}</strong></span></div></div>
+      {health.auth_records_24h===0&&<p className="notice warning">Nenhum registro Auth na fonte consultada. Isso não confirma ausência de tentativas ou ataques; consulte também os logs externos do Supabase.</p>}
+      {health.recovery_records_24h>0&&<p className="notice info">Existem solicitações de recuperação registradas. Confira se eram esperadas.</p>}
+      {health.pending_manager_factors>0&&<p className="notice info">Há fatores pendentes de configuração. Revise apenas os seus fatores na seção de autenticador.</p>}
+    </>}
+    <p className="muted">Contagens de registros não equivalem a usuários online, falhas de login ou incidentes confirmados. Não há alertas contínuos nem dados pessoais neste painel.</p>
     <h3>Histórico de alterações de contas</h3>
     {auditError?<p className="notice warning" role="status">Histórico indisponível. Nenhum evento foi presumido.</p>:audit===null?<Busy/>:audit.items.length===0?<p className="muted">Nenhum evento registrado nesta consulta.</p>:<div className="table-wrap"><table><thead><tr><th>Data e hora</th><th>Responsável atual</th><th>Conta afetada</th><th>Operação</th><th>Campos</th></tr></thead><tbody>{audit.items.map(event=><tr key={event.id}><td>{new Date(event.happened_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}</td><td>{event.actor_name}</td><td>{event.target_name}</td><td>{event.action==='create'?'Cadastro':'Edição'}</td><td>{event.changed_fields.map(field=>auditLabels[field]??'Outro').join(', ')||'Sem campos alterados'}</td></tr>)}</tbody></table></div>}
     {audit?.next_before&&<button type="button" className="btn secondary" disabled={busy} onClick={()=>void run(async()=>{
@@ -133,6 +147,6 @@ export default function SecurityCenter({onRefresh}:{onRefresh:()=>Promise<void>}
       setAudit(data);
     })}>Eventos anteriores</button>}
     <button type="button" className="btn secondary" disabled={busy||!!enrollment} onClick={()=>void run(load)}>Atualizar indicadores e histórico</button>
-    <p className="muted">O histórico mostra os nomes atuais dos perfis, nunca senhas, códigos MFA ou valores anteriores de credenciais. Backups, vulnerabilidades e eventos externos: consulte a auditoria técnica; estes indicadores ainda não estão integrados.</p>
+    <p className="muted">O histórico mostra os nomes atuais dos perfis, nunca senhas, códigos MFA ou valores anteriores de credenciais. Eventos externos, vulnerabilidades e alertas contínuos: consulte também os painéis técnicos dos provedores.</p>
   </section>;
 }
